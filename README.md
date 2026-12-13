@@ -1,6 +1,6 @@
 # Labpad
 
-A shared computational scratchpad for physics labs: a message box that evaluates, plots and converts what you type, a compute cell that refuses to hand you a number with the wrong units, threads that carry LaTeX, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
+A shared computational scratchpad for physics labs: a message box that evaluates, plots, converts, differentiates, integrates, summarises a pasted column of numbers and draws a matrix, a compute cell that refuses to hand you a number with the wrong units, threads that carry LaTeX, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
 
 Static single page. No backend, no accounts, no build step.
 
@@ -12,7 +12,12 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 
 - **The message box does the work.** Start a message with `=` and it is evaluated with units before you post it. `/plot <expr> x <a>..<b>` draws a chart inline. `->` puts the answer in the unit you asked for. No cell, no second app.
 - **Constants are built in.** `kB`, `hbar`, `h_planck`, `e`, `me`, `mp`, `mn`, `c`, `NA`, `R`, `G`, `eps0`, `mu0`, `sigma_SB`, `alpha`, `a0`, `muB`, `Ry`, `F_faraday`, as SI quantities, so they carry their units through the arithmetic.
-- **Threads and replies.** Six seeded threads, one level of replies, a new thread button.
+- **Calculus in the box.** `diff(<expr>, x)` returns the derivative exactly, as a formula; `diff(<expr>, x, <value>)` gives the slope at a point; `int(<expr>, x, <a>, <b>)` is a definite integral and `int(<expr>, x)` an antiderivative when one exists. Units carry through both.
+- **Matrices and vectors.** `[[1,2],[3,4]]` comes back drawn, with its determinant and eigenvalues; `det()` and `eig()` work on their own; a complex pair is reported as `0 ± 1i`.
+- **A pasted column of numbers.** Three or more lines become a data block: count, mean, sample sd, sem, median, range and the points drawn. Two columns, comma or tab separated, also get a least-squares line with slope, intercept and r squared in the columns' own units.
+- **A symbol palette.** Greek letters, operators, units and functions, insertable at the caret of whichever box you are typing in. Greek letters are ordinary names: `α = 0.1 1/K` works.
+- **A help panel.** Every command and its syntax, reachable from **Help** or by typing `/help`, generated from the same table the palette uses.
+- **Threads and replies.** Eight seeded threads, one level of replies, a new thread button.
 - **LaTeX in messages.** Inline `$k_B T$` and display `$$...$$`, rendered with KaTeX.
 - **Compute cells.** Unit-aware expressions evaluated in reading order, so a cell can use any name defined above it in the thread.
 - **Point at one exact cell.** Every cell carries a handle (`@m9`). Any cell can use it, and it means *that* cell, even if the same name is redefined further down the thread.
@@ -24,6 +29,10 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 - **Errors are shown, not swallowed.** Dimension errors, unknown references and circular references all render as a red box instead of a wrong number.
 - **State persists** in `localStorage`; "Reset demo data" restores the seeded threads.
 - **Works on a phone.** Below 860px the sidebar becomes a horizontal thread strip, so every thread stays reachable.
+
+![A matrix, its determinant and its eigenvalues](matrix.png)
+
+![A pasted column: mean, spread and a fit](data.png)
 
 ![Documents](docs.png)
 
@@ -149,11 +158,15 @@ Rules worth knowing:
 ```
 index.html     page shell
 styles.css     all styling
-app.js         threads, messages, cells, references, documents, localStorage
+app.js         threads, messages, cells, references, documents, composer, palette, help
 units.js       the unit-aware expression evaluator
+mathx.js       matrices, calculus and data summaries, on top of units.js
 check.js       headless-Chrome test harness (also writes the screenshots)
+docs/chatbox.md  the reference: every command, with examples
+docs/design.md   why it is built this way
 screenshot.png, docs.png, cross-thread.png, units-error.png, mobile.png,
-composer.png, mobile-chatbox.png
+composer.png, mobile-chatbox.png, matrix.png, data.png, palette.png,
+help.png, mobile-palette.png, mobile-help.png
 ```
 
 ## Run it
@@ -162,7 +175,7 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 105 things, then writes the screenshots:
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 165 things, then writes the screenshots:
 
 - thread, message and cell counts, KaTeX nodes present, no raw-TeX fallbacks;
 - every number in the table above, including the reference rows;
@@ -181,7 +194,13 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 - a calculation with prose glued onto it: the preview says a calculation is a whole line, the error is not posted as a number, and a three-line message posts as text, calculation, text;
 - the constants resolving in the cell box (`kB`, `hbar`, `e`, `me`, `NA`, `c`, and `5 eV -> J`), and an unknown one failing;
 - the seeded composer thread: its chart starting at the 10.38 pN ceiling, and its posted values matching a fresh evaluation;
-- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, the documents tab working, the plot preview fitting the screen, the composer not pushing the page into scrolling, and a chart written inside a sentence rendering with its words at phone width.
+- matrices: determinants of a 2 by 2 and a 3 by 3, eigenvalues of symmetric and non-symmetric matrices, a complex pair, eigenvalues carrying units, and the refusals (a rectangle, a ragged matrix, a determinant whose terms disagree in units, a 4 by 4 non-symmetric matrix);
+- calculus: an exact derivative, a derivative at a point, a definite integral checked against a known value, an antiderivative with `+ C`, the wrong variable named rather than returning 0, `x^x` refused with the rewrite to use, and an integral with no closed form asking for limits;
+- data blocks: a pasted column previewing and posting with its mean and spread, two numeric lines staying prose, a mixed-unit column refused with the row that disagrees, a two-column fit reporting slope and r squared in the columns' units, and a posted block surviving a reload;
+- the palette: opening, the group tabs, inserting at the caret of the cell box and of the message box, a function key leaving the caret inside its bracket, and escape closing it;
+- the help panel: opening and closing, every command family present, the links to `docs/`, `/help` opening it instead of posting;
+- a saved page from the previous version keeping its own messages while the new threads appear;
+- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, the documents tab working, the plot preview fitting the screen, the composer not pushing the page into scrolling, a chart written inside a sentence rendering with its words at phone width, and the palette and the help panel fitting the screen.
 
 Point it at the deployed site instead of the local file with `LABPAD_URL=https://... node check.js`. It needs Chrome at `/usr/bin/google-chrome`.
 

@@ -83,6 +83,9 @@
   defUnit('mol', 1, D({ mol: 1 }));
   defUnit('cd', 1, D({ cd: 1 }));
 
+  // frequency
+  defUnit('Hz', 1, D({ s: -1 }));
+
   // time
   defUnit('min', 60, D(TIME));
   defUnit('h', 3600, D(TIME));
@@ -138,7 +141,7 @@
     ['da', 1e1],
     ['Y', 1e24], ['Z', 1e21], ['E', 1e18], ['P', 1e15], ['T', 1e12], ['G', 1e9],
     ['M', 1e6], ['k', 1e3], ['h', 1e2], ['d', 1e-1], ['c', 1e-2], ['m', 1e-3],
-    ['µ', 1e-6], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15],
+    ['µ', 1e-6], ['μ', 1e-6], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15],
     ['a', 1e-18], ['z', 1e-21], ['y', 1e-24]
   ];
 
@@ -213,7 +216,9 @@
     var tokens = [];
     var i = 0;
     var NUM = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
-    var ID = /^[A-Za-zµμÅΩħℏ_][A-Za-z0-9µμÅΩħℏ_]*/;
+    // Greek letters are identifier characters too, so a name can be written the
+    // way a physicist writes it: alpha, or α.
+    var ID = /^[A-Za-zµμÅΩħℏ_\u0391-\u03a9\u03b1-\u03c9][A-Za-z0-9µμÅΩħℏ_\u0391-\u03a9\u03b1-\u03c9]*/;
     while (i < s.length) {
       var c = s[i];
       if (c === ' ' || c === '\t' || c === '\n' || c === '\u00a0') { i++; continue; }
@@ -335,7 +340,7 @@
         return callFunc(name, args);
       }
       if (Object.prototype.hasOwnProperty.call(P.env, name)) return P.env[name];
-      if (name === 'pi') return { v: Math.PI, d: zeroDims() };
+      if (name === 'pi' || name === 'π') return { v: Math.PI, d: zeroDims() };
       if (name === 'euler') return { v: Math.E, d: zeroDims() };
       if (Object.prototype.hasOwnProperty.call(CONST, name)) return { v: CONST[name].v, d: CONST[name].d };
       var u = lookupUnit(name);
@@ -392,6 +397,11 @@
     if (Math.abs(mant) >= 10) { mant /= 10; exp += 1; }
     if (Math.abs(mant) < 1) { mant *= 10; exp -= 1; }
     var ms = mant.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+    // 9.9996e12 must read 1e13, not 10e12
+    if (Math.abs(parseFloat(ms)) >= 10) {
+      exp += 1;
+      ms = String(parseFloat(ms) / 10);
+    }
     return ms + 'e' + exp;
   }
 
@@ -615,6 +625,10 @@
     }
   }
 
+  // The pieces other modules need: the lexer (one definition of what a number,
+  // a name and an operator look like), the dimension arithmetic, and a way to
+  // build a quantity. mathx.js builds matrices, derivatives and integrals on
+  // top of these rather than re-implementing dimension checks.
   return {
     evaluate: evaluate,
     formatQuantity: formatQuantity,
@@ -623,6 +637,15 @@
     unitLabel: unitLabel,
     scaleFor: scaleFor,
     scalar: function (v) { return { v: v, d: zeroDims() }; },
+    quantity: function (v, d) { return { v: v, d: d }; },
+    zeroDims: zeroDims,
+    dimAdd: dimAdd,
+    dimScale: dimScale,
+    dimEq: dimEq,
+    dimIsEmpty: dimIsEmpty,
+    tokenize: tokenize,
+    normalize: normalize,
+    lookupUnit: lookupUnit,
     constants: CONST,
     UNITS: UNITS
   };

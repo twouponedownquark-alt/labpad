@@ -6,7 +6,8 @@
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v3';
+  var STORE = 'labpad.v4';
+  var STORE_OLD = 'labpad.v3';
 
   // @m9 (a cell in this thread) or @t1.m9 / @t1.F_ceiling (a cell in another thread)
   var REF_RE = /@([A-Za-z][A-Za-z0-9_-]*)(?:\.([A-Za-z][A-Za-z0-9_-]*))?/g;
@@ -215,7 +216,92 @@
               text: 'And a conversion that cannot work is refused, rather than quietly giving me a number in the wrong units:',
               replies: []
             },
-            { id: 'm7', author: 'you', at: '16:27', eval: { expr: '5 eV -> m', ok: false, error: 'cannot convert J to "m"' }, replies: [] }
+            { id: 'm7', author: 'you', at: '16:27', eval: { expr: '5 eV -> m', ok: false, error: 'cannot convert J to "m"' }, replies: [] },
+            { id: 'm8', author: 'priya', at: '16:31', cell: 'k_spring = 10 N/m', replies: [] },
+            {
+              id: 'm9', author: 'priya', at: '16:32',
+              text: 'Calculus happens here too, and exactly: the box differentiates the expression instead of taking a difference of nearby points. The energy of that spring, differentiated with respect to extension:',
+              replies: []
+            },
+            { id: 'm10', author: 'priya', at: '16:33', eval: { expr: 'diff(0.5 * k_spring * x^2, x)' }, replies: [] },
+            {
+              id: 'm11', author: 'priya', at: '16:34',
+              text: 'Which is the force, $kx$. At two centimetres of extension, and the work done getting it there:',
+              replies: []
+            },
+            { id: 'm12', author: 'priya', at: '16:34', eval: { expr: 'diff(0.5 * k_spring * x^2, x, 0.02 m)' }, replies: [] },
+            { id: 'm13', author: 'priya', at: '16:35', eval: { expr: 'int(k_spring * x, x, 0 m, 0.02 m)' }, replies: [] },
+            {
+              id: 'm14', author: 'arjun', at: '16:41',
+              text: 'Matrices come back drawn, and a pasted column of numbers comes back summarised. Those two have their own threads so this one stays about the box.'
+            }
+          ]
+        },
+        {
+          id: 't7',
+          title: 'Coupled oscillators: eigenvalues without leaving the thread',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'arjun', at: '17:02',
+              text: 'Two equal masses on a spring, the coupled-oscillator problem from the first-year course. The dynamical matrix is 2 by 2, and its eigenvalues are the squared angular frequencies. Doing it in the thread so the arithmetic stays visible.'
+            },
+            { id: 'm2', author: 'arjun', at: '17:03', cell: 'k = 10 N/m' },
+            { id: 'm3', author: 'arjun', at: '17:03', cell: 'm = 1e-12 kg' },
+            {
+              id: 'm4', author: 'arjun', at: '17:04',
+              text: 'The matrix, written the way it would be on paper. It comes back drawn, with the determinant and the eigenvalues underneath it:'
+            },
+            { id: 'm5', author: 'arjun', at: '17:05', cell: '[[2*k/m, -k/m], [-k/m, 2*k/m]]' },
+            {
+              id: 'm6', author: 'arjun', at: '17:06',
+              text: 'So the eigenvalues are $10^{13}$ and $3\\times 10^{13}\\,\\mathrm{s^{-2}}$, and the two modes sit at $\\sqrt{k/m}$ and $\\sqrt{3k/m}$.'
+            },
+            { id: 'm7', author: 'priya', at: '17:12', cell: 'f_1 = sqrt(k/m) / (2*pi) -> kHz' },
+            { id: 'm8', author: 'priya', at: '17:12', cell: 'f_2 = sqrt(3*k/m) / (2*pi) -> kHz' },
+            {
+              id: 'm9', author: 'priya', at: '17:13',
+              text: 'About 503 kHz and 872 kHz. The ratio is $\\sqrt{3}$, which is the number worth remembering: the optical mode of two equal masses sits at $\\sqrt{3}$ times the acoustic one.'
+            },
+            {
+              id: 'm10', author: 'arjun', at: '17:18',
+              text: 'And the eigenvalues on their own, when the drawing is in the way:',
+              replies: [
+                { id: 'r1', author: 'priya', at: '17:21', pin: { threadId: 't7', handle: 'm8', text: '871.7 kHz' }, text: 'Pinned to the optical frequency, so the reply still means that number if the spring constant changes later.' }
+              ]
+            },
+            { id: 'm11', author: 'arjun', at: '17:19', cell: 'eig([[2*k/m, -k/m], [-k/m, 2*k/m]])' }
+          ]
+        },
+        {
+          id: 't8',
+          title: 'Trap stiffness: five repeats and a drift check',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '18:05',
+              text: 'Five repeats of the trap stiffness calibration, in pN/nm. Pasting the column here instead of opening a statistics tool:'
+            },
+            {
+              id: 'm2', author: 'priya', at: '18:06',
+              parts: [{ type: 'data', text: '0.0412 pN/nm\n0.0441 pN/nm\n0.0398 pN/nm\n0.0430 pN/nm\n0.0419 pN/nm' }]
+            },
+            {
+              id: 'm3', author: 'priya', at: '18:07',
+              text: 'Mean 42 µN·m^-1, spread 1.65 µN·m^-1, which is about 4% of the reading. That is the sentence for the methods, and nobody retypes it.'
+            },
+            {
+              id: 'm4', author: 'priya', at: '18:09',
+              text: 'The same calibration against the piezo reading, to see whether it drifts with displacement. Two columns this time, separated by a comma, each value with its own unit:'
+            },
+            {
+              id: 'm5', author: 'priya', at: '18:10',
+              parts: [{ type: 'data', text: '0.5 µm, 0.0400 pN/nm\n1.0 µm, 0.0414 pN/nm\n1.5 µm, 0.0431 pN/nm\n2.0 µm, 0.0444 pN/nm\n2.5 µm, 0.0460 pN/nm' }]
+            },
+            {
+              id: 'm6', author: 'arjun', at: '18:22',
+              text: 'A slope of 3 µN·m^-1 per µm, so the calibration does drift, and $r^2$ says how well a line holds it. Worth a line in the methods before the next set of runs.'
+            }
           ]
         }
       ]
@@ -233,17 +319,35 @@
   var computing = {};        // cycle guard
 
   function load() {
+    var saved = null;
     try {
-      var raw = localStorage.getItem(STORE);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.threads) && parsed.threads.length) {
-          parsed.threads.forEach(function (t) { if (!Array.isArray(t.docs)) t.docs = []; });
-          return parsed;
-        }
-      }
-    } catch (e) { /* fall through to seed */ }
-    return seed();
+      var raw = localStorage.getItem(STORE) || localStorage.getItem(STORE_OLD);
+      if (raw) saved = JSON.parse(raw);
+    } catch (e) { saved = null; }
+    if (!saved || !Array.isArray(saved.threads) || !saved.threads.length) return seed();
+    var moved = migrate(saved);
+    // Keep the migrated page under the current key, so the old one is read once.
+    try { localStorage.setItem(STORE, JSON.stringify(moved)); } catch (e) { /* private mode */ }
+    return moved;
+  }
+
+  // A saved page from an older build keeps its messages, and picks up any
+  // seeded thread or seeded message it has not seen yet. Nothing the user wrote
+  // is removed, and running it twice changes nothing.
+  function migrate(saved) {
+    saved.threads.forEach(function (t) { if (!Array.isArray(t.docs)) t.docs = []; });
+    var fresh = seed();
+    fresh.threads.forEach(function (ft) {
+      var have = null;
+      saved.threads.forEach(function (t) { if (t.id === ft.id) have = t; });
+      if (!have) { saved.threads.push(ft); return; }
+      have.messages = have.messages || [];
+      var known = {};
+      have.messages.forEach(function (m) { known[m.id] = true; });
+      ft.messages.forEach(function (m) { if (!known[m.id]) have.messages.push(m); });
+      if (!have.docs.length && ft.docs && ft.docs.length) have.docs = ft.docs;
+    });
+    return saved;
   }
 
   function save() {
@@ -454,6 +558,15 @@
     });
   }
 
+  // The second and third lines a result earns: the formula a derivative came
+  // from, where it was evaluated, the determinant of a matrix.
+  function extraLines(extras) {
+    if (!extras || !extras.length) return '';
+    return extras.map(function (e) {
+      return '<div class="cell-extra">' + esc(e) + '</div>';
+    }).join('');
+  }
+
   function cellHtml(item, thread) {
     var res = item._res || { ok: false, error: 'not evaluated' };
     var cls = res.ok ? 'cell' : 'cell cell-err';
@@ -465,7 +578,12 @@
       '<button type="button" data-act="edit-cell" data-id="' + esc(item.id) + '">edit</button>' +
       '</span></div>';
     if (res.ok) {
-      out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.text) + '</span></div>';
+      if (res.latex) {
+        out += '<div class="cell-out cell-drawn"><span class="arrow">→</span><div class="math-inline">' + mathHtml(res.latex, false) + '</div></div>';
+      } else {
+        out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.text) + '</span></div>';
+      }
+      out += extraLines(res.extras);
       if (res.base) out += '<div class="cell-base">SI base units: ' + esc(res.base) + '</div>';
       if (res.name) {
         out += '<div class="cell-named">named result <b>' + esc(res.name) + '</b> · any thread can use <code>@' +
@@ -483,6 +601,7 @@
     if (part.type === 'text') return '<div class="msg-text">' + renderText(part.text, thread, false) + '</div>';
     if (part.type === 'eval') return evalBlock(part, thread);
     if (part.type === 'plot') return plotBlock(part, thread);
+    if (part.type === 'data') return dataHtml(part);
     return '';
   }
 
@@ -659,8 +778,13 @@
     var res = thread ? evalCell({ cell: raw }, thread, envAfterThread(thread)) : { ok: false, error: 'no thread' };
     if (res.ok) {
       out.className = 'cell-preview';
-      out.innerHTML = '<span class="val">→ ' + esc(res.text) + '</span>' +
-        (res.base ? ' <span class="base">· SI base: ' + esc(res.base) + '</span>' : '');
+      if (res.latex) {
+        out.innerHTML = '<div class="math-inline">' + mathHtml(res.latex, false) + '</div>' + extraLines(res.extras);
+      } else {
+        out.innerHTML = '<span class="val">→ ' + esc(res.text) + '</span>' +
+          (res.base ? ' <span class="base">· SI base: ' + esc(res.base) + '</span>' : '') +
+          (res.extras && res.extras.length ? '<div class="pv-extra">' + esc(res.extras[0]) + '</div>' : '');
+      }
     } else {
       out.className = 'cell-preview error';
       out.innerHTML = '→ ' + esc(res.error);
@@ -855,18 +979,66 @@
   //   anything else            is prose
   // Blank lines are ignored, since the text renderer collapses them anyway.
 
-  function parseMessage(raw) {
+  // A pasted column of numbers is a data block: three or more lines that each
+  // read as one value, or as two values separated by a comma or a tab. Every
+  // value goes through the unit engine, so a column of pN/nm is a column of
+  // pN/nm and a column that mixes units is refused.
+  var DATA_MIN_ROWS = 3;
+
+  function dataRow(line, env) {
+    var raw = String(line).trim();
+    if (!/^[+-]?[.\d]/.test(raw)) return null;
+    var cells = raw.split(/[,\t]|\s{2,}/).map(function (c) { return c.trim(); })
+      .filter(function (c) { return c.length; });
+    if (!cells.length || cells.length > 2) return null;
+    var out = [];
+    for (var i = 0; i < cells.length; i++) {
+      var res = Units.evaluate(cells[i], env);
+      if (!res.ok || !res.quantity) return null;
+      out.push({ v: res.quantity.v, d: res.quantity.d });
+    }
+    return out;
+  }
+
+  function dataRun(lines, start, thread) {
+    var env = thread ? envAfterThread(thread) : {};
+    var rows = [];
+    var width = 0;
+    var i = start;
+    for (; i < lines.length; i++) {
+      var row = dataRow(lines[i], env);
+      if (!row) break;
+      if (!rows.length) width = row.length;
+      else if (row.length !== width) break;
+      rows.push(row);
+    }
+    if (rows.length < DATA_MIN_ROWS) return null;
+    return { segment: { type: 'data', rows: rows, cols: width }, next: i };
+  }
+
+  function parseMessage(raw, thread) {
     var text = String(raw == null ? '' : raw);
     var segments = [];
-    text.split('\n').forEach(function (line) {
+    var lines = text.split('\n');
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
       var t = line.trim();
-      if (!t) return;
+      if (!t) { i++; continue; }
       if (t.charAt(0) === '=') {
         segments.push({ type: 'eval', expr: t.slice(1).trim() });
-        return;
+        i++;
+        continue;
+      }
+      var run = dataRun(lines, i, thread);
+      if (run) {
+        segments.push(run.segment);
+        i = run.next;
+        continue;
       }
       splitPlotLine(line, segments);
-    });
+      i++;
+    }
     return segments;
   }
 
@@ -1084,20 +1256,208 @@
     return '<div class="plot">' + cap + plotSvg(plot, height) + '</div>';
   }
 
+  /* ------------------------------------------------------------ data blocks */
+
+  function fmtQuant(q) { return Units.formatQuantity(q).text; }
+
+  // The summary a column earns: where it sits, how wide it is, and, for two
+  // columns, the straight line through them.
+  // A seeded data block carries its text, not its parsed rows, so the numbers in
+  // the demo are the numbers the parser reads.
+  function ensureData(seg) {
+    if (seg.rows && seg.rows.length) return seg;
+    var rows = [];
+    var cols = 0;
+    String(seg.text || '').split('\n').forEach(function (line) {
+      var r = dataRow(line, {});
+      if (!r) return;
+      if (!cols) cols = r.length;
+      if (r.length === cols) rows.push(r);
+    });
+    seg.rows = rows;
+    seg.cols = cols || 1;
+    return seg;
+  }
+
+  // The unit and multiplier the formatter already uses for a value of this size,
+  // so a slope is reported in the units the column is written in.
+  function columnUnit(q) {
+    var f = Units.formatQuantity(q);
+    var m = /^(-?[\d.]+(?:e[-+]?\d+)?)\s+(.*)$/.exec(f.text);
+    if (!m) return { factor: 1, label: '' };
+    var num = parseFloat(m[1]);
+    return { factor: num !== 0 ? Math.abs(q.v) / Math.abs(num) : 1, label: m[2] || '' };
+  }
+
+  function dataStats(seg) {
+    ensureData(seg);
+    var cols = [];
+    for (var c = 0; c < seg.cols; c++) {
+      cols.push(seg.rows.map(function (r) { return r[c]; }));
+    }
+    var out = { lines: [], fit: null, err: null };
+    try {
+      cols.forEach(function (col, i) {
+        var st = Mathx.summarize(col);
+        var label = seg.cols > 1 ? (i === 0 ? 'x · ' : 'y · ') : '';
+        out.lines.push(label + st.n + ' values · mean ' + fmtQuant(st.mean) + ' · sd ' + fmtQuant(st.sd) +
+          ' · sem ' + fmtQuant(st.sem));
+        out.lines.push(label + 'median ' + fmtQuant(st.median) + ' · range ' + fmtQuant(st.min) +
+          ' to ' + fmtQuant(st.max));
+      });
+      if (seg.cols > 1) {
+        var fit = Mathx.fit(cols[0], cols[1]);
+        out.fit = fit;
+        // A slope is read against the two columns it came from, so its unit is
+        // said as "the y unit per the x unit" rather than whatever the SI
+        // formatter would pick for the combination.
+        // The unit is chosen from the largest value in the column, the way the
+        // column itself reads.
+        var biggest = function (col) {
+          return col.reduce(function (a, b) { return Math.abs(b.v) > Math.abs(a.v) ? b : a; });
+        };
+        var xScale = columnUnit(biggest(cols[0]));
+        var yScale = columnUnit(biggest(cols[1]));
+        var fx = xScale.factor || 1;
+        var fy = yScale.factor || 1;
+        var yLab = yScale.label || '';
+        var xLab = xScale.label || '';
+        var slopeShown = Units.fmtNumber(fit.slope.v * fx / fy) + (yLab ? ' ' + yLab : '') + (xLab ? ' per ' + xLab : '');
+        var interShown = Units.fmtNumber(fit.intercept.v / fy) + (yLab ? ' ' + yLab : '');
+        out.lines.push('line y = a + b·x · b = ' + slopeShown + ' · a = ' + interShown +
+          ' · r² = ' + Units.fmtNumber(fit.r2));
+      }
+    } catch (err) {
+      out.err = err && err.message ? err.message : String(err);
+    }
+    return out;
+  }
+
+  // Points, and the fit through them when there is one.
+  function dataSvg(seg, fit, height) {
+    if (!seg) return '';
+    ensureData(seg);
+    if (!seg.rows || !seg.rows.length) return '';
+    var H = height || 150;
+    var W = 320;
+    var padL = 46;
+    var padR = 12;
+    var padT = 14;
+    var padB = 22;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var xs = [];
+    var ys = [];
+    seg.rows.forEach(function (r, i) {
+      xs.push(seg.cols > 1 ? r[0].v : i + 1);
+      ys.push(r[seg.cols - 1].v);
+    });
+    var xMin = Math.min.apply(null, xs);
+    var xMax = Math.max.apply(null, xs);
+    var yMin = Math.min.apply(null, ys);
+    var yMax = Math.max.apply(null, ys);
+    if (!(xMax > xMin)) { xMin -= 1; xMax += 1; }
+    var yPad = (yMax - yMin) * 0.15;
+    if (!(yPad > 0)) yPad = Math.abs(yMax) * 0.1 || 1;
+    yMin -= yPad;
+    yMax += yPad;
+    var yScale = Units.scaleFor(seg.rows[0][seg.cols - 1].d, Math.max(Math.abs(yMin), Math.abs(yMax)));
+    var f = yScale.factor || 1;
+    function sx(v) { return padL + ((v - xMin) / (xMax - xMin)) * iw; }
+    function sy(v) { return padT + ((yMax - v) / (yMax - yMin)) * ih; }
+
+    var out = '<svg class="data-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
+      '" role="img" aria-label="' + esc('plot of ' + seg.rows.length + ' values') + '">';
+    var i, v, py;
+    for (i = 0; i <= 3; i++) {
+      v = yMin + (yMax - yMin) * (i / 3);
+      py = sy(v);
+      out += '<line class="plot-grid" x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + iw) + '" y2="' + py.toFixed(1) + '"/>';
+      out += '<text class="plot-tick" x="' + (padL - 6) + '" y="' + (py + 3).toFixed(1) + '" text-anchor="end">' + esc(Units.fmtNumber(v / f)) + '</text>';
+    }
+    // x ticks in the units the column is written in, not in SI
+    var xUnit = { factor: 1, label: '' };
+    if (seg.cols > 1) {
+      var xq = seg.rows.reduce(function (a, b) { return Math.abs(b[0].v) > Math.abs(a[0].v) ? b : a; })[0];
+      xUnit = columnUnit(xq);
+    }
+    var xf = xUnit.factor || 1;
+    for (i = 0; i <= 2; i++) {
+      var xv = xMin + (xMax - xMin) * (i / 2);
+      var px = sx(xv);
+      out += '<text class="plot-tick" x="' + px.toFixed(1) + '" y="' + (padT + ih + 13) + '" text-anchor="middle">' + esc(Units.fmtNumber(xv / xf)) + '</text>';
+    }
+    if (xUnit.label) {
+      out += '<text class="plot-unit" x="' + (padL + iw) + '" y="' + (padT - 4) + '" text-anchor="end">' + esc('x: ' + xUnit.label) + '</text>';
+    }
+    out += '<rect class="plot-frame" x="' + padL + '" y="' + padT + '" width="' + iw + '" height="' + ih + '" fill="none"/>';
+    if (fit) {
+      var y1 = fit.intercept.v + fit.slope.v * xMin;
+      var y2 = fit.intercept.v + fit.slope.v * xMax;
+      out += '<line class="data-fit" x1="' + sx(xMin).toFixed(1) + '" y1="' + sy(y1).toFixed(1) +
+        '" x2="' + sx(xMax).toFixed(1) + '" y2="' + sy(y2).toFixed(1) + '"/>';
+    }
+    seg.rows.forEach(function (r, k) {
+      var x = seg.cols > 1 ? r[0].v : k + 1;
+      var y = r[seg.cols - 1].v;
+      out += '<circle class="data-dot" cx="' + sx(x).toFixed(1) + '" cy="' + sy(y).toFixed(1) + '" r="2.6"/>';
+    });
+    if (yScale.label) out += '<text class="plot-unit" x="' + padL + '" y="' + (padT - 4) + '">' + esc(yScale.label) + '</text>';
+    out += '</svg>';
+    return out;
+  }
+
+  function dataHtml(seg, height) {
+    ensureData(seg);
+    var stats = dataStats(seg);
+    var cap = '<div class="data-cap">data · ' + seg.rows.length + ' rows' + (seg.cols > 1 ? ' · two columns' : '') + '</div>';
+    if (stats.err) {
+      return '<div class="data data-err">' + cap + '<div class="data-msg">' + esc(stats.err) + '</div></div>';
+    }
+    var body = stats.lines.map(function (l) { return '<div class="data-line">' + esc(l) + '</div>'; }).join('');
+    return '<div class="data">' + cap + dataSvg(seg, stats.fit, height) + body + '</div>';
+  }
+
   // A posted calculation keeps the value it was posted with. If it points at a
   // cell that has since changed, it says so instead of quietly moving.
+  // A seeded calculation carries only its expression; it is worked out the first
+  // time it is drawn, so the demo cannot show a hand-typed number.
+  function ensureEval(ev, thread) {
+    if (!ev || !ev.expr) return ev;
+    if (ev.text !== undefined || ev.error !== undefined) return ev;
+    var res = evalSegment(ev, thread);
+    ev.ok = res.ok;
+    if (res.ok) {
+      ev.text = res.text;
+      if (res.latex) ev.latex = res.latex;
+      if (res.extras && res.extras.length) ev.extras = res.extras;
+    } else {
+      ev.error = res.error + (res.hint ? ' ' + res.hint : '');
+    }
+    return ev;
+  }
+
   function evalBlock(ev, thread) {
+    ensureEval(ev, thread);
     var out = '<div class="msg-eval' + (ev.ok ? '' : ' err') + '">';
     out += '<div class="cell-expr"><span class="cell-eq">=</span><code>' + exprHtml(ev.expr) + '</code></div>';
-    out += '<div class="cell-out"><span class="arrow">&#8594;</span><span class="val">' + esc(ev.ok ? ev.text : ev.error) + '</span>';
-    REF_RE.lastIndex = 0;
-    if (ev.ok && thread && REF_RE.test(ev.expr)) {
+    if (ev.ok && ev.latex) {
+      out += '<div class="cell-out cell-drawn"><span class="arrow">&#8594;</span>' +
+        '<div class="math-inline">' + mathHtml(ev.latex, false) + '</div></div>';
+    } else {
+      out += '<div class="cell-out"><span class="arrow">&#8594;</span><span class="val">' +
+        esc(ev.ok ? ev.text : ev.error) + '</span>';
       REF_RE.lastIndex = 0;
-      var now = evalComposerExpr(ev.expr, thread);
-      if (now.ok && now.text !== ev.text) out += ' <span class="pin-drift">now ' + esc(now.text) + '</span>';
+      if (ev.ok && thread && REF_RE.test(ev.expr)) {
+        REF_RE.lastIndex = 0;
+        var now = evalComposerExpr(ev.expr, thread);
+        if (now.ok && now.text !== ev.text) out += ' <span class="pin-drift">now ' + esc(now.text) + '</span>';
+      }
+      REF_RE.lastIndex = 0;
+      out += '</div>';
     }
-    REF_RE.lastIndex = 0;
-    out += '</div></div>';
+    if (ev.ok) out += extraLines(ev.extras);
+    out += '</div>';
     return out;
   }
 
@@ -1106,11 +1466,17 @@
     var out = document.getElementById('msg-preview');
     if (!ta || !out) return;
     var thread = activeThread();
-    var segments = parseMessage(ta.value);
+    if (ta.value.trim() === '/help') {
+      out.className = 'msg-preview';
+      out.innerHTML = '<span class="hint">/help opens the reference panel. It is not posted.</span>';
+      return;
+    }
+    var segments = parseMessage(ta.value, thread);
     if (!segments.length) {
       out.className = 'msg-preview';
       out.innerHTML = '<span class="hint">Start a line with <b>=</b> to work something out, or write <b>/plot sin(x) x 0..6.28</b> anywhere in a sentence to chart it. ' +
-        'Constants (kB, hbar, e, me, c, NA, R) and <b>5 eV -&gt; J</b> work here and in the cell box.</span>';
+        'Constants (kB, hbar, e, me, c, NA, R) and <b>5 eV -&gt; J</b> work here and in the cell box. ' +
+        'Paste a column of numbers for its mean and spread. The <b>&#8721;</b> button has symbols, units and functions, and <b>Help</b> lists everything.</span>';
       return;
     }
     var html = '';
@@ -1120,13 +1486,24 @@
       if (seg.type === 'eval') {
         var res = thread ? evalSegment(seg, thread) : { ok: false, error: 'no thread' };
         if (res.ok) {
-          html += '<div class="pv-line"><span class="val">&#8594; ' + esc(res.text) + '</span>' +
-            (res.base ? ' <span class="base">&#183; SI base: ' + esc(res.base) + '</span>' : '') + '</div>';
+          if (res.latex) {
+            html += '<div class="pv-line"><div class="math-inline">' + mathHtml(res.latex, false) + '</div></div>';
+          } else {
+            html += '<div class="pv-line"><span class="val">&#8594; ' + esc(res.text) + '</span>' +
+              (res.base ? ' <span class="base">&#183; SI base: ' + esc(res.base) + '</span>' : '') + '</div>';
+          }
+          (res.extras || []).forEach(function (e) {
+            html += '<div class="pv-line pv-extra">' + esc(e) + '</div>';
+          });
         } else {
           failed = true;
           html += '<div class="pv-line err"><span class="val">&#8594; ' + esc(res.error) + '</span>' +
             (res.hint ? '<div class="pv-hint">' + esc(res.hint) + '</div>' : '') + '</div>';
         }
+        return;
+      }
+      if (seg.type === 'data') {
+        html += dataHtml(seg, window.innerWidth < 860 ? 96 : 128);
         return;
       }
       var plot = thread ? plotSamples(seg, thread) : { ok: false, error: 'no thread' };
@@ -1150,7 +1527,13 @@
     var ta = document.getElementById('msg-input');
     var thread = activeThread();
     if (!ta || !thread) return false;
-    var segments = parseMessage(ta.value);
+    if (ta.value.trim() === '/help') {
+      ta.value = '';
+      previewComposer();
+      openHelp();
+      return true;
+    }
+    var segments = parseMessage(ta.value, thread);
     if (!segments.length) return false;
     if (segments.length === 1 && segments[0].type === 'text') {
       addMessage(segments[0].text);
@@ -1159,18 +1542,23 @@
         if (seg.type === 'text') return { type: 'text', text: seg.text };
         if (seg.type === 'eval') {
           var res = evalSegment(seg, thread);
-          return res.ok
-            ? { type: 'eval', expr: seg.expr, ok: true, text: res.text }
-            : { type: 'eval', expr: seg.expr, ok: false, error: res.error + (res.hint ? ' ' + res.hint : '') };
+          if (!res.ok) return { type: 'eval', expr: seg.expr, ok: false, error: res.error + (res.hint ? ' ' + res.hint : '') };
+          var ev = { type: 'eval', expr: seg.expr, ok: true, text: res.text };
+          if (res.latex) ev.latex = res.latex;
+          if (res.extras && res.extras.length) ev.extras = res.extras;
+          return ev;
         }
+        if (seg.type === 'data') return { type: 'data', rows: seg.rows, cols: seg.cols };
         var plot = plotSamples(seg, thread);
         return plot.ok
           ? { type: 'plot', expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
           : { type: 'plot', expr: seg.expr || '', from: seg.from, to: seg.to, error: plot.error };
       });
-      if (parts.length === 1) {
+      if (parts.length === 1 && parts[0].type === 'eval') {
         // One command on its own keeps the simple shape the seeded threads use.
-        addMessage(null, null, parts[0].type === 'eval' ? { eval: parts[0] } : { plot: parts[0] });
+        addMessage(null, null, { eval: parts[0] });
+      } else if (parts.length === 1 && parts[0].type === 'plot') {
+        addMessage(null, null, { plot: parts[0] });
       } else {
         addMessage(null, null, { parts: parts });
       }
@@ -1182,12 +1570,233 @@
     return true;
   }
 
+  /* ------------------------------------------------------- the symbol palette */
+  // One table for the palette, so the keys on the phone and the list in the help
+  // panel cannot drift apart.
+  var PALETTE = [
+    {
+      group: 'greek', label: 'Greek',
+      note: 'Greek letters are ordinary names in both boxes: alpha = 0.1 1/K, or α = 0.1 1/K.',
+      keys: [
+        ['α', 'alpha'], ['β', 'beta'], ['γ', 'gamma'], ['δ', 'delta'], ['Δ', 'Delta'],
+        ['ε', 'epsilon'], ['ζ', 'zeta'], ['η', 'eta'], ['θ', 'theta'], ['κ', 'kappa'],
+        ['λ', 'lambda'], ['μ', 'mu'], ['ν', 'nu'], ['ξ', 'xi'], ['π', 'pi'],
+        ['ρ', 'rho'], ['σ', 'sigma'], ['Σ', 'Sigma'], ['τ', 'tau'], ['φ', 'phi'],
+        ['χ', 'chi'], ['ψ', 'psi'], ['ω', 'omega'], ['Ω', 'Omega']
+      ]
+    },
+    {
+      group: 'ops', label: 'Operators',
+      note: 'For writing: ∇ and ∂ read as themselves in a message. The box cannot calculate with them, and says so.',
+      keys: [
+        ['∇', 'nabla'], ['∂', 'partial'], ['∫', 'integral'], ['∮', 'contour integral'],
+        ['∑', 'sum'], ['∏', 'product'], ['√', 'square root'], ['∞', 'infinity'],
+        ['≈', 'approximately'], ['≤', 'less or equal'], ['≥', 'greater or equal'],
+        ['≠', 'not equal'], ['±', 'plus or minus'], ['×', 'times'], ['·', 'dot'],
+        ['->', 'conversion, as in 5 eV -> J'], ['^', 'power'], ['_', 'subscript in a name']
+      ]
+    },
+    {
+      group: 'units', label: 'Units',
+      note: 'Prefixes work on any unit: pN, fA, THz, µM, kPa. Units are checked, not converted silently.',
+      keys: [
+        ['nm', 'nanometre'], ['µm', 'micrometre'], ['Å', 'angstrom'], ['pm', 'picometre'],
+        ['pN', 'piconewton'], ['nN', 'nanonewton'], ['fN', 'femtonewton'],
+        ['kJ/mol', 'kilojoule per mole'], ['kcal/mol', 'kilocalorie per mole'], ['kT', 'use kB*T'],
+        ['eV', 'electronvolt'], ['meV', 'millielectronvolt'], ['J', 'joule'],
+        ['K', 'kelvin'], ['ms', 'millisecond'], ['µs', 'microsecond'], ['ns', 'nanosecond'],
+        ['ps', 'picosecond'], ['fs', 'femtosecond'], ['Hz', 'hertz'], ['kHz', 'kilohertz'],
+        ['MHz', 'megahertz'], ['THz', 'terahertz'], ['µM', 'micromolar'], ['mM', 'millimolar'],
+        ['nM', 'nanomolar'], ['M', 'molar'], ['Pa', 'pascal'], ['kPa', 'kilopascal'],
+        ['MPa', 'megapascal'], ['atm', 'atmosphere'], ['bar', 'bar'], ['Torr', 'torr'],
+        ['T', 'tesla'], ['mT', 'millitesla'], ['V', 'volt'], ['mV', 'millivolt'],
+        ['nA', 'nanoampere'], ['pA', 'picoampere'], ['Ω', 'ohm'], ['nF', 'nanofarad'],
+        ['pF', 'picofarad'], ['Da', 'dalton'], ['kDa', 'kilodalton'], ['rad', 'radian']
+      ]
+    },
+    {
+      group: 'funcs', label: 'Functions',
+      note: 'The caret lands inside the bracket, so you can type the argument straight away.',
+      keys: [
+        ['sin(', 'sine'], ['cos(', 'cosine'], ['tan(', 'tangent'], ['exp(', 'exponential'],
+        ['ln(', 'natural log'], ['log10(', 'log base ten'], ['sqrt(', 'square root'],
+        ['abs(', 'absolute value'], ['diff(', 'derivative'], ['int(', 'integral'],
+        ['det(', 'determinant'], ['eig(', 'eigenvalues']
+      ]
+    }
+  ];
+
+  var lastBox = null;
+  var paletteGroup = 'greek';
+
+  function renderPalette(group) {
+    var keys = document.getElementById('palette-keys');
+    var note = document.getElementById('palette-note');
+    if (!keys) return;
+    paletteGroup = group || paletteGroup;
+    var g = PALETTE[0];
+    PALETTE.forEach(function (p) { if (p.group === paletteGroup) g = p; });
+    keys.innerHTML = g.keys.map(function (k) {
+      return '<button type="button" data-insert="' + esc(k[0]) + '" title="' + esc(k[1]) +
+        '" aria-label="' + esc(k[1]) + '">' + esc(k[0]) + '</button>';
+    }).join('');
+    if (note) note.textContent = g.note || '';
+    Array.prototype.forEach.call(document.querySelectorAll('.ptab'), function (b) {
+      var on = b.dataset.group === paletteGroup;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  function togglePalette(open) {
+    var box = document.getElementById('palette');
+    if (!box) return;
+    var next = open === undefined ? box.hidden : !!open;
+    box.hidden = !next;
+    Array.prototype.forEach.call(document.querySelectorAll('.palette-btn'), function (b) {
+      b.setAttribute('aria-expanded', String(next));
+    });
+    if (next) renderPalette(paletteGroup);
+  }
+
+  // Insert at the caret of whichever box was last used, so a symbol lands where
+  // the person is typing rather than at the end.
+  function insertAtCursor(text) {
+    var el = lastBox;
+    if (!el || !el.isConnected) {
+      var active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) el = active;
+    }
+    if (!el || !el.isConnected) el = document.getElementById('msg-input');
+    if (!el) return;
+    el.focus();
+    var start = el.selectionStart == null ? el.value.length : el.selectionStart;
+    var end = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+    var caret = start + text.length;
+    if (/\($/.test(text)) caret = start + text.length - 1;
+    el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    try { el.setSelectionRange(caret, caret); } catch (e) { /* not every input */ }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /* -------------------------------------------------------------- the help */
+  // The panel is generated from this table, and docs/chatbox.md says the same
+  // things in longer form. If a command is not here, it does not exist.
+  var HELP = [
+    {
+      title: 'The message box',
+      rows: [
+        ['= <expression>', 'Works it out with units before you post, and the post keeps the number it was posted with. A calculation is a whole line.'],
+        ['= 5 eV -> J', 'Puts the answer in the unit you asked for. Refused when the dimensions do not match.'],
+        ['/plot <expr> x <a>..<b>', 'Draws the expression inline, inside a sentence. The command ends where the range ends, so the words around it stay words.'],
+        ['@m9   @t1.m9', 'That exact cell here, or that cell in thread t1.'],
+        ['/help', 'Opens this panel.']
+      ]
+    },
+    {
+      title: 'Calculus',
+      rows: [
+        ['diff(<expr>, x)', 'The derivative with respect to x, exactly, as a formula you can read and retype.'],
+        ['diff(<expr>, x, <value>)', 'The slope at one point, with units.'],
+        ['int(<expr>, x, <a>, <b>)', 'A definite integral. Units carry through: a force over a distance comes out in joules.'],
+        ['int(<expr>, x)', 'An antiderivative when this box knows one; otherwise it says so and asks for limits.'],
+        ['diff(0.5*k*x^2, x)', 'With k defined above: gives k*x.'],
+        ['diff(sin(x)*exp(-x), x, 1)', 'Gives the slope at x = 1.'],
+        ['int(sin(x), x, 0, pi)', 'Gives 2.'],
+        ['int(1/x, x)', 'Gives ln(x) + C.']
+      ]
+    },
+    {
+      title: 'Matrices and vectors',
+      rows: [
+        ['[[1,2],[3,4]]', 'A matrix, drawn as one, with its determinant and eigenvalues underneath.'],
+        ['[3,4]', 'A vector, drawn as a column, with its length.'],
+        ['det([[6,1,1],[4,-2,5],[2,8,7]])', 'The determinant.'],
+        ['eig([[2,1],[1,2]])', 'The eigenvalues: 1 and 3.'],
+        ['eig([[0,-1],[1,0]])', 'A complex pair is reported as 0 ± 1i, not hidden.'],
+        ['up to 6 by 6', 'Symmetric matrices of any size to 6 by 6; a non-symmetric one to 3 by 3. Every entry may carry units, as long as they agree.']
+      ]
+    },
+    {
+      title: 'A pasted column of numbers',
+      rows: [
+        ['three or more lines of numbers', 'Becomes a data block: n, mean, sample sd, sem, median and range, with the points drawn.'],
+        ['two columns, comma or tab', 'Also a least-squares line: slope, intercept and r squared, with units.'],
+        ['0.041, 1.2', 'Columns are separated by a comma or a tab. Each value may carry a unit.'],
+        ['one column', 'The values are plotted against their row number.']
+      ]
+    },
+    {
+      title: 'Constants, units and names',
+      rows: [
+        ['kB  hbar  h_planck  e  me  mp  mn  c', 'Built in, as SI quantities, so they carry units through the arithmetic.'],
+        ['NA  R  G  eps0  mu0  sigma_SB  alpha  a0  muB  Ry  F_faraday', 'Also built in.'],
+        ['pi, π, euler', 'The numbers. e on its own is the elementary charge.'],
+        ['m, s, kg, A, K, mol, cd', 'SI base units, with prefixes: nm, µs, pN, THz, kPa, µM.'],
+        ['Greek names', 'alpha, α and the rest are ordinary names: define them with = in a cell and use them below.']
+      ]
+    },
+    {
+      title: 'The cell box and references',
+      rows: [
+        ['name = <expression>', 'A cell that names a result. Every cell below it, and any thread, can use the name.'],
+        ['@m9', 'The exact cell, even if the name it defines is redefined further down the thread.'],
+        ['@t1.F_ceiling', 'Thread t1 current definition of that name.'],
+        ['Reply', 'A reply to a cell pins the value it was about, and shows both values if the cell later changes.'],
+        ['Documents tab', 'A thread can hold notes that quote cells, and the quotes stay live.']
+      ]
+    },
+    {
+      title: 'When something is wrong',
+      rows: [
+        ['cannot add J and a plain number', 'The dimensions disagree. This box refuses rather than handing back a number.'],
+        ['unknown name "x"', 'No cell above defines it, it is not a constant, and it is not a unit.'],
+        ['a calculation is a whole line', 'Prose glued onto a = line. Put the words on their own line.'],
+        ['nothing in "x^2" depends on t', 'The variable you named is not the one in the expression.'],
+        ['no closed form for the integral', 'Give the limits instead: int(expr, x, a, b).']
+      ]
+    }
+  ];
+
+  function renderHelp() {
+    var body = document.getElementById('help-body');
+    if (!body) return;
+    var html = '';
+    HELP.forEach(function (sec) {
+      html += '<h3>' + esc(sec.title) + '</h3><table class="help-table">';
+      sec.rows.forEach(function (r) {
+        html += '<tr><td class="k">' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>';
+      });
+      html += '</table>';
+    });
+    body.innerHTML = html;
+  }
+
+  function openHelp() {
+    var overlay = document.getElementById('help-overlay');
+    if (!overlay) return;
+    renderHelp();
+    overlay.hidden = false;
+    var close = document.getElementById('help-close');
+    if (close) close.focus();
+  }
+
+  function closeHelp() {
+    var overlay = document.getElementById('help-overlay');
+    if (overlay) overlay.hidden = true;
+  }
+
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert]');
     if (!target) return;
 
+    if (target.id === 'help-open') { openHelp(); return; }
+    if (target.id === 'help-close') { closeHelp(); return; }
+    if (target.id === 'palette-close') { togglePalette(false); return; }
+    if (target.classList.contains('ptab')) { renderPalette(target.dataset.group); return; }
+    if (target.dataset.insert) { insertAtCursor(target.dataset.insert); return; }
     if (target.id === 'new-thread') {
       var t = { id: nextThreadId(), title: 'New thread', messages: [], docs: [] };
       state.threads.push(t);
@@ -1241,6 +1850,10 @@
       return;
     }
     var act = target.dataset.act;
+    if (act === 'palette') {
+      togglePalette();
+      return;
+    }
     if (act === 'reply') {
       replyTo = target.dataset.id;
       renderReplyBanner();
@@ -1305,6 +1918,38 @@
     this.textContent = next;
   });
 
+  // The palette must not take the caret out of the box it is inserting into.
+  var paletteHost = document.getElementById('palette');
+  if (paletteHost) {
+    paletteHost.addEventListener('mousedown', function (e) {
+      if (e.target.closest('button')) e.preventDefault();
+    });
+  }
+
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'cell-input' || t.id === 'msg-input' || (t.classList && t.classList.contains('doc-body-input'))) {
+      lastBox = t;
+    }
+  });
+
+  var helpOverlay = document.getElementById('help-overlay');
+  if (helpOverlay) {
+    helpOverlay.addEventListener('click', function (e) {
+      if (e.target === helpOverlay) closeHelp();
+    });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var ov = document.getElementById('help-overlay');
+    if (ov && !ov.hidden) { closeHelp(); return; }
+    var pb = document.getElementById('palette');
+    if (pb && !pb.hidden) togglePalette(false);
+  });
+
+  renderPalette('greek');
   render();
   window.Labpad = {
     state: state,
@@ -1312,6 +1957,10 @@
     render: render,
     seed: seed,
     setState: function (s) { state = s; activeId = s.threads[0].id; view = 'thread'; editingDoc = null; render(); },
+    help: { open: openHelp, close: closeHelp, data: HELP },
+    debug: { lastBox: function () { return lastBox ? (lastBox.id || lastBox.className) : 'none'; } },
+    palette: { data: PALETTE, render: renderPalette, insert: insertAtCursor, toggle: togglePalette },
+    data: { stats: dataStats, parse: dataRow },
     composer: {
       parse: parseMessage,
       evaluate: function (expr) { return evalComposerExpr(expr, activeThread()); },

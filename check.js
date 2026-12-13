@@ -126,7 +126,7 @@ class CDP {
       };
     `);
     check('page title', boot.title.includes('Labpad'), boot.title);
-    check('six threads in the sidebar', boot.threads === 6, boot.threads + ' threads');
+    check('eight threads in the sidebar', boot.threads === 8, boot.threads + ' threads');
     check('thread 1 renders 17 message nodes and 12 cells', boot.messages === 17 && boot.cells === 12, boot.messages + ' msg nodes, ' + boot.cells + ' cells');
     check('KaTeX rendered math', boot.katex > 0 && boot.fallback === 0, boot.katex + ' katex nodes, ' + boot.fallback + ' fallbacks');
     check('kinesin ceiling = 10.38 pN', boot.outputs.some(o => o.includes('10.38 pN')), boot.outputs.join(' | '));
@@ -696,6 +696,362 @@ class CDP {
     await sleep(350);
     shot.composer = await cdp.shot(path.join(OUT, 'composer.png'));
 
+    /* ------------------------------------------------ matrices and calculus */
+
+    const mx = await cdp.evaluate(`
+      const ev = (e) => { const r = window.Labpad.composer.evaluate(e); return { ok: r.ok, text: r.text, error: r.error, extras: r.extras || [] }; };
+      return {
+        det: ev('det([[1,2],[3,4]])'),
+        det3: ev('det([[6,1,1],[4,-2,5],[2,8,7]])'),
+        eig: ev('eig([[2,1],[1,2]])'),
+        eigComplex: ev('eig([[0,-1],[1,0]])'),
+        eigUnits: ev('eig([[2 N/m, 0 N/m],[0 N/m, 5 N/m]])'),
+        eigTooBig: ev('eig([[1,2,3,4],[5,6,7,8],[9,10,11,12],[1,1,1,1]])'),
+        detRect: ev('det([[1,2,3],[4,5,6]])'),
+        detMixed: ev('det([[1 J,2],[3,4]])'),
+        matrix: ev('[[1,2],[3,4]]'),
+        matrixBadRow: ev('[[1,2],[3]]'),
+        vector: ev('[3,4]'),
+        diff: ev('diff(3*x^2 + 2*x, x)'),
+        diffAt: ev('diff(x^2, x, 3)'),
+        diffWrongVar: ev('diff(x^2, t)'),
+        diffBoth: ev('diff(x^x, x)'),
+        intDef: ev('int(sin(x), x, 0, pi)'),
+        intSym: ev('int(cos(x), x)'),
+        intNone: ev('int(sqrt(x), x)'),
+        intBadLimits: ev('int(x, x, 0 m, 1 s)'),
+        plain: ev('5 eV -> J'),
+        matrixUnits: ev('[[1 J, 2 J],[3 J, 4 J]]')
+      };
+    `);
+    check('det of [[1,2],[3,4]] is -2', mx.det.ok && mx.det.text === '-2', mx.det.text || mx.det.error);
+    check('det of a 3 by 3 is -306', mx.det3.ok && mx.det3.text === '-306', mx.det3.text || mx.det3.error);
+    check('eig of [[2,1],[1,2]] is 1 and 3', mx.eig.ok && /^1, 3$/.test(mx.eig.text), mx.eig.text || mx.eig.error);
+    check('a complex pair is reported, not hidden', mx.eigComplex.ok && /0 . 1i/.test(mx.eigComplex.text), mx.eigComplex.text || mx.eigComplex.error);
+    check('eigenvalues keep the units of the matrix', mx.eigUnits.ok && /N.m\^-1/.test(mx.eigUnits.text), mx.eigUnits.text || mx.eigUnits.error);
+    check('a 4 by 4 non-symmetric matrix is refused, with the limit named', !mx.eigTooBig.ok && /up to 3 by 3/.test(mx.eigTooBig.error), mx.eigTooBig.error);
+    check('det of a rectangle is refused', !mx.detRect.ok && /square matrix/.test(mx.detRect.error), mx.detRect.error);
+    check('a determinant whose terms disagree in units is refused', !mx.detMixed.ok && /cannot subtract/.test(mx.detMixed.error), mx.detMixed.error);
+    check('a matrix literal is a value with a determinant and eigenvalues', mx.matrix.ok && /2.2 matrix/.test(mx.matrix.text) && mx.matrix.extras.some(e => /det = -2/.test(e)) && mx.matrix.extras.some(e => /eigenvalues/.test(e)), JSON.stringify(mx.matrix.extras));
+    check('a ragged matrix says which row is wrong', !mx.matrixBadRow.ok && /same count in every row/.test(mx.matrixBadRow.error), mx.matrixBadRow.error);
+    check('a vector reports its length', mx.vector.ok && mx.vector.extras.some(e => /5/.test(e) && /v/.test(e)), JSON.stringify(mx.vector.extras));
+    check('a matrix of energies still has a determinant', mx.matrixUnits.ok && mx.matrixUnits.extras.some(e => /det =/.test(e)), JSON.stringify(mx.matrixUnits.extras));
+    check('diff gives an exact formula', mx.diff.ok && mx.diff.text === '6*x + 2', mx.diff.text || mx.diff.error);
+    check('diff at a point gives the slope', mx.diffAt.ok && mx.diffAt.text === '6', mx.diffAt.text || mx.diffAt.error);
+    check('the wrong variable is named, not silently zero', !mx.diffWrongVar.ok && /depends on t/.test(mx.diffWrongVar.error), mx.diffWrongVar.error);
+    check('x^x is refused with the rewrite to use', !mx.diffBoth.ok && /both the base and the exponent/.test(mx.diffBoth.error), mx.diffBoth.error);
+    check('a definite integral is right (sin over 0..pi)', mx.intDef.ok && mx.intDef.text === '2', mx.intDef.text || mx.intDef.error);
+    check('an antiderivative comes back with + C', mx.intSym.ok && /sin\(x\) \+ C/.test(mx.intSym.text), mx.intSym.text || mx.intSym.error);
+    check('an integral with no closed form says so and asks for limits', !mx.intNone.ok && /no closed form/.test(mx.intNone.error), mx.intNone.error);
+    check('limits with different units are refused', !mx.intBadLimits.ok && /same units/.test(mx.intBadLimits.error), mx.intBadLimits.error);
+    check('the ordinary evaluator is untouched by all this', mx.plain.ok && mx.plain.text === '8.011e-19 J', mx.plain.text || mx.plain.error);
+
+    /* ---------------------------------------------- the two new seeded threads */
+
+    const t7 = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[6].click();
+      await new Promise(r => setTimeout(r, 400));
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        drawn: document.querySelectorAll('#messages .cell-drawn .katex').length,
+        outs: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent),
+        extras: Array.from(document.querySelectorAll('#messages .cell-extra')).map(e => e.textContent),
+        pins: Array.from(document.querySelectorAll('#messages .pin')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1
+      };
+    `);
+    check('the matrix thread renders a drawn matrix', /Coupled oscillators/.test(t7.title) && t7.drawn >= 1, t7.title + ' | ' + t7.drawn + ' drawn');
+    check('the drawn matrix carries its determinant and eigenvalues', t7.extras.some(e => /det =/.test(e)) && t7.extras.some(e => /eigenvalues/.test(e)), t7.extras.join(' | ').slice(0, 160));
+    check('eigenvalues of the dynamical matrix are 1e13 and 3e13 s^-2', t7.outs.some(v => /1e13 s\^-2/.test(v)) && t7.outs.some(v => /3e13 s\^-2/.test(v)), t7.outs.join(' | '));
+    check('the two mode frequencies are 503.3 kHz and 871.7 kHz', t7.outs.some(v => /503\.3 kHz/.test(v)) && t7.outs.some(v => /871\.7 kHz/.test(v)), t7.outs.join(' | '));
+    check('a reply pinned to a mode frequency keeps that number', t7.pins.some(p => /@m8/.test(p) && /871\.7 kHz/.test(p)), t7.pins.join(' | '));
+    check('the matrix thread does not scroll sideways', !t7.overflow, String(t7.overflow));
+
+    const t8 = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[7].click();
+      await new Promise(r => setTimeout(r, 400));
+      const blocks = Array.from(document.querySelectorAll('#messages .data'));
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        blocks: blocks.length,
+        lines: blocks.map(b => Array.from(b.querySelectorAll('.data-line')).map(e => e.textContent)),
+        dots: blocks.map(b => b.querySelectorAll('.data-dot').length),
+        fits: blocks.map(b => b.querySelectorAll('.data-fit').length),
+        errs: Array.from(document.querySelectorAll('#messages .data-err')).length
+      };
+    `);
+    check('the data thread shows two data blocks', /Trap stiffness/.test(t8.title) && t8.blocks === 2 && t8.errs === 0, t8.blocks + ' blocks, ' + t8.errs + ' errors');
+    check('a pasted column gives mean, spread, sem, median and range', t8.lines[0].join(' ').includes('mean 42') && /sd 1\.65/.test(t8.lines[0].join(' ')) && /sem/.test(t8.lines[0].join(' ')) && /median/.test(t8.lines[0].join(' ')), t8.lines[0].join(' | ').slice(0, 200));
+    check('one column is drawn against its row number', t8.dots[0] === 5 && t8.fits[0] === 0, t8.dots[0] + ' dots, ' + t8.fits[0] + ' fit lines');
+    check('two columns get a line through them', t8.dots[1] === 5 && t8.fits[1] === 1, t8.dots[1] + ' dots, ' + t8.fits[1] + ' fit lines');
+    check('the fit reports slope, intercept and r squared in the columns own units', /b = 3 .* per .m/.test(t8.lines[1][4]) && /a = 38\.48/.test(t8.lines[1][4]) && /r. = 0\.99/.test(t8.lines[1][4]), String(t8.lines[1][4]).slice(0, 240));
+
+    /* ------------------------------------- pasting numbers, calculus in the box */
+
+    const dataPaste = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 250));
+      const ta = document.getElementById('msg-input');
+      const pv = document.getElementById('msg-preview');
+      const before = document.querySelectorAll('#messages .msg').length;
+      ta.value = 'Five repeats of the trap stiffness, in pN/nm:\\n0.0412 pN/nm\\n0.0441 pN/nm\\n0.0398 pN/nm\\n0.0430 pN/nm\\n0.0419 pN/nm';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const preview = {
+        blocks: pv.querySelectorAll('.data').length,
+        lines: Array.from(pv.querySelectorAll('.data-line')).map(e => e.textContent).join(' | '),
+        dots: pv.querySelectorAll('.data-dot').length
+      };
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 400));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const posted = {
+        added: msgs.length - before,
+        blocks: last.querySelectorAll('.data').length,
+        dots: last.querySelectorAll('.data-dot').length,
+        lines: Array.from(last.querySelectorAll('.data-line')).map(e => e.textContent).join(' | '),
+        text: (last.querySelector('.msg-text') || {}).textContent || ''
+      };
+      ta.value = '0.5, 1.0\\n1.0, 1.4';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      const twoLines = pv.querySelectorAll('.data').length;
+      ta.value = 'a mixed column:\\n0.0412 pN/nm\\n0.0441 J\\n0.0398 pN/nm';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const mixed = {
+        err: pv.querySelectorAll('.data-err').length,
+        msg: (pv.querySelector('.data-msg') || {}).textContent || '',
+        cls: pv.className
+      };
+      ta.value = '';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return { preview: preview, posted: posted, twoLines: twoLines, mixed: mixed };
+    `);
+    check('a pasted column previews as a data block with its mean', dataPaste.preview.blocks === 1 && /mean 42/.test(dataPaste.preview.lines) && dataPaste.preview.dots === 5, dataPaste.preview.lines.slice(0, 160));
+    check('posting keeps the data block, drawn', dataPaste.posted.added === 1 && dataPaste.posted.blocks === 1 && dataPaste.posted.dots === 5, JSON.stringify(dataPaste.posted).slice(0, 200));
+    check('the words above the column stay words', /Five repeats of the trap stiffness/.test(dataPaste.posted.text), dataPaste.posted.text.slice(0, 80));
+    check('two numeric lines are prose, not a data block', dataPaste.twoLines === 0, String(dataPaste.twoLines));
+    check('a column that mixes units is refused, loudly', dataPaste.mixed.err === 1 && /same units/.test(dataPaste.mixed.msg), dataPaste.mixed.msg);
+
+    const calcBox = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const pv = document.getElementById('msg-preview');
+      const before = document.querySelectorAll('#messages .msg').length;
+      ta.value = '= diff(0.5 * k_spring * x^2, x, 0.02 m)';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const preview = pv.textContent.replace(/\\s+/g, ' ').trim();
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 350));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const out = {
+        preview: preview,
+        added: msgs.length - before,
+        val: (last.querySelector('.cell-out .val') || {}).textContent || '',
+        extra: Array.from(last.querySelectorAll('.cell-extra')).map(e => e.textContent).join(' | '),
+        expr: (last.querySelector('.cell-expr code') || {}).textContent || ''
+      };
+      ta.value = '= int(k_spring * x, x, 0 m, 0.02 m)';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      out.intPreview = pv.textContent.replace(/\\s+/g, ' ').trim();
+      ta.value = '= int(sqrt(x), x)';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      out.intErr = pv.textContent.replace(/\\s+/g, ' ').trim();
+      out.intErrCls = pv.className;
+      ta.value = '';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return out;
+    `);
+    check('the box differentiates a thread value live', /200 mN/.test(calcBox.preview), calcBox.preview.slice(0, 120));
+    check('a posted derivative keeps its value and the formula it came from', calcBox.added === 1 && /200 mN/.test(calcBox.val) && /d\/dx of 0\.5 \* k_spring \* x\^2/.test(calcBox.extra), calcBox.val + ' | ' + calcBox.extra.slice(0, 140));
+    check('the posted calculation keeps the expression it was typed as', /diff\(0\.5 \* k_spring \* x\^2, x, 0\.02 m\)/.test(calcBox.expr), calcBox.expr);
+    check('an integral of a thread value is 2 mJ', /2 mJ/.test(calcBox.intPreview), calcBox.intPreview.slice(0, 120));
+    check('an integral with no closed form is an error in the preview, not a number', /no closed form/.test(calcBox.intErr) && /error/.test(calcBox.intErrCls), calcBox.intErr.slice(0, 140));
+
+    // the data block and the calculation survive a reload
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2200);
+    const afterData = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 350));
+      return {
+        blocks: document.querySelectorAll('#messages .data').length,
+        dots: document.querySelectorAll('#messages .data-dot').length,
+        evals: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent),
+        extras: Array.from(document.querySelectorAll('#messages .cell-extra')).map(e => e.textContent)
+      };
+    `);
+    check('a posted data block survives a reload', afterData.blocks >= 1 && afterData.dots >= 5, afterData.blocks + ' blocks, ' + afterData.dots + ' dots');
+    check('a posted derivative survives a reload with its formula', afterData.evals.some(v => /200 mN/.test(v)) && afterData.extras.some(e => /d\/dx of/.test(e)), afterData.extras.join(' | ').slice(0, 160));
+
+    /* --------------------------------------------------- the palette and help */
+
+    const palette = await cdp.evaluate(`
+      const btn = document.querySelector('.palette-btn');
+      const box = document.getElementById('palette');
+      const out = {};
+      out.closedAtStart = box.hidden;
+      btn.click();
+      await new Promise(r => setTimeout(r, 150));
+      out.opened = !box.hidden;
+      out.expanded = btn.getAttribute('aria-expanded');
+      out.greekKeys = document.querySelectorAll('#palette-keys button').length;
+      out.note = (document.getElementById('palette-note') || {}).textContent || '';
+      document.querySelectorAll('.ptab')[2].click();
+      await new Promise(r => setTimeout(r, 120));
+      out.unitKeys = Array.from(document.querySelectorAll('#palette-keys button')).map(b => b.dataset.insert);
+      const inp = document.getElementById('cell-input');
+      inp.focus();
+      inp.value = '10 ';
+      inp.setSelectionRange(3, 3);
+      const pn = Array.from(document.querySelectorAll('#palette-keys button')).find(b => b.dataset.insert === 'pN');
+      pn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      pn.click();
+      await new Promise(r => setTimeout(r, 150));
+      out.cellAfter = inp.value;
+      out.lastBox = window.Labpad.debug.lastBox();
+      out.cellPreview = document.getElementById('cell-preview').textContent.replace(/\\s+/g, ' ').trim();
+      document.querySelectorAll('.ptab')[0].click();
+      await new Promise(r => setTimeout(r, 120));
+      const ta = document.getElementById('msg-input');
+      ta.focus();
+      ta.value = 'the coupling is ';
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      const lam = Array.from(document.querySelectorAll('#palette-keys button')).find(b => b.dataset.insert === 'λ');
+      lam.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      lam.click();
+      await new Promise(r => setTimeout(r, 150));
+      out.msgAfter = ta.value;
+      out.stillOpen = !box.hidden;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+      out.closedByEscape = box.hidden;
+      out.expandedAfter = btn.getAttribute('aria-expanded');
+      document.querySelectorAll('.ptab')[3].click();
+      document.querySelector('.palette-btn').click();
+      await new Promise(r => setTimeout(r, 120));
+      const fn = Array.from(document.querySelectorAll('#palette-keys button')).find(b => b.dataset.insert === 'sqrt(');
+      ta.value = '';
+      ta.focus();
+      fn.click();
+      await new Promise(r => setTimeout(r, 120));
+      out.fnAfter = ta.value;
+      out.caret = ta.selectionStart;
+      document.querySelector('.palette-btn').click();
+      ta.value = '';
+      inp.value = '';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return out;
+    `);
+    check('the palette opens from the box', palette.closedAtStart && palette.opened && palette.expanded === 'true', JSON.stringify([palette.closedAtStart, palette.opened, palette.expanded]));
+    check('the greek group offers letters, with a note about names', palette.greekKeys >= 20 && /ordinary names/.test(palette.note), palette.greekKeys + ' keys');
+    check('the units group offers real units', ['nm', 'pN', 'kJ/mol', 'eV', 'µM', 'kHz'].every(u => palette.unitKeys.includes(u)), palette.unitKeys.join(' ').slice(0, 120));
+    check('a key inserts at the caret of the cell box', palette.cellAfter === '10 pN' && /10 pN/.test(palette.cellPreview), palette.cellAfter + ' -> ' + palette.cellPreview + ' | box ' + palette.lastBox);
+    check('a key inserts at the caret of the message box', palette.msgAfter === 'the coupling is λ', palette.msgAfter);
+    check('escape closes the palette', palette.closedByEscape && palette.expandedAfter === 'false', JSON.stringify([palette.closedByEscape, palette.expandedAfter]));
+    check('a function key leaves the caret inside its bracket', palette.fnAfter === 'sqrt(' && palette.caret === 4, palette.fnAfter + ' caret ' + palette.caret);
+
+    const help = await cdp.evaluate(`
+      const overlay = document.getElementById('help-overlay');
+      const out = { closedAtStart: overlay.hidden };
+      document.getElementById('help-open').click();
+      await new Promise(r => setTimeout(r, 200));
+      out.opened = !overlay.hidden;
+      const text = document.getElementById('help-body').textContent;
+      out.sections = document.querySelectorAll('#help-body h3').length;
+      out.rows = document.querySelectorAll('#help-body tr').length;
+      out.has = ['/plot', 'diff(', 'int(', 'det(', 'eig(', 'kB', '@m9', '->', 'three or more lines', 'r squared'].map(k => text.indexOf(k) >= 0);
+      out.links = Array.from(document.querySelectorAll('.help-foot a')).map(a => a.getAttribute('href'));
+      out.overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+      document.getElementById('help-close').click();
+      await new Promise(r => setTimeout(r, 150));
+      out.closed = overlay.hidden;
+      const before = document.querySelectorAll('#messages .msg').length;
+      const ta = document.getElementById('msg-input');
+      ta.value = '/help';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+      out.helpPreview = document.getElementById('msg-preview').textContent.replace(/\\s+/g, ' ').trim();
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 250));
+      out.openedByCommand = !overlay.hidden;
+      out.posted = document.querySelectorAll('#messages .msg').length - before;
+      out.composerCleared = ta.value;
+      document.getElementById('help-close').click();
+      return out;
+    `);
+    check('the help panel opens from the button and closes', help.closedAtStart && help.opened && help.closed, JSON.stringify([help.closedAtStart, help.opened, help.closed]));
+    check('the help panel lists every command family', help.sections >= 6 && help.rows >= 25 && help.has.every(Boolean), help.sections + ' sections, ' + help.rows + ' rows, missing: ' + help.has.map((h, i) => h ? '' : i).join(','));
+    check('the help panel links the written docs', help.links.some(h => /docs\/chatbox\.md/.test(h)) && help.links.some(h => /docs\/design\.md/.test(h)), help.links.join(' '));
+    check('the help panel does not scroll the page sideways', !help.overflow, String(help.overflow));
+    check('/help opens the panel instead of posting', /not posted/.test(help.helpPreview) && help.openedByCommand && help.posted === 0 && help.composerCleared === '', JSON.stringify([help.openedByCommand, help.posted, help.composerCleared]));
+
+    /* ------------------------------------------------- the old saved page moves */
+
+    const migrated = await cdp.evaluate(`
+      localStorage.clear();
+      localStorage.setItem('labpad.v3', JSON.stringify({
+        threads: [{ id: 't1', title: 'Kinesin stall force: where is the factor of 2?', docs: [], messages: [
+          { id: 'm1', author: 'you', at: '09:00', text: 'a message I typed before the update', replies: [] }
+        ] }]
+      }));
+      return true;
+    `);
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2200);
+    const afterMigrate = await cdp.evaluate(`
+      const threads = Array.from(document.querySelectorAll('#thread-list button'));
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(r => setTimeout(r, 300));
+      return {
+        threads: threads.length,
+        titles: threads.map(t => t.querySelector('.t-title').textContent),
+        mine: document.querySelectorAll('#messages .msg').length,
+        text: document.body.textContent.indexOf('a message I typed before the update') >= 0,
+        stored: !!localStorage.getItem('labpad.v4'),
+        first: (document.querySelector('#messages .msg-text') || {}).textContent || ''
+      };
+    `);
+    check('a saved page keeps its own messages and gains the new threads', afterMigrate.threads === 8 && afterMigrate.text && afterMigrate.stored, afterMigrate.threads + ' threads, mine: ' + afterMigrate.mine + ', text: ' + afterMigrate.text + ', stored: ' + afterMigrate.stored + ', first: ' + String(afterMigrate.first).slice(0, 60));
+
+    // screenshots of the new surfaces, taken from the page as it is
+    await cdp.evaluate(`
+      document.querySelector('.palette-btn').click();
+      await new Promise(r => setTimeout(r, 200));
+      return true;
+    `);
+    shot.palette = await cdp.shot(path.join(OUT, 'palette.png'));
+    await cdp.evaluate(`
+      document.querySelector('.palette-btn').click();
+      document.getElementById('help-open').click();
+      await new Promise(r => setTimeout(r, 250));
+      return true;
+    `);
+    shot.help = await cdp.shot(path.join(OUT, 'help.png'));
+    await cdp.evaluate(`
+      document.getElementById('help-close').click();
+      document.querySelectorAll('#thread-list button')[6].click();
+      await new Promise(r => setTimeout(r, 400));
+      const box = document.getElementById('messages');
+      const el = document.querySelector('[data-msg="m5"]');
+      if (el) box.scrollTop = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 60;
+      return true;
+    `);
+    await sleep(250);
+    shot.matrix = await cdp.shot(path.join(OUT, 'matrix.png'));
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[7].click();
+      await new Promise(r => setTimeout(r, 400));
+      return true;
+    `);
+    shot.data = await cdp.shot(path.join(OUT, 'data.png'));
+
     /* ---------------------------------------------------------------- phone */
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -726,7 +1082,7 @@ class CDP {
         pins: Array.from(document.querySelectorAll('#messages .pin')).map(e => e.textContent.replace(/\\s+/g, ' ').trim())
       };
     `);
-    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 6, mobile.strip + ', ' + mobile.threads + ' threads');
+    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 8, mobile.strip + ', ' + mobile.threads + ' threads');
     check('phone: no sideways scroll', !mobile.overflow, 'scrollWidth vs vw ' + mobile.vw);
     check('phone: math and cells render', mobile.katex > 0 && mobile.vals.some(v => v.includes('10.38 pN')), mobile.cells + ' cells');
     check('phone: pinned reply visible', mobile.pins.some(p => p.includes('@m9')), mobile.pins.join(' | '));
@@ -812,6 +1168,70 @@ class CDP {
     `);
     await sleep(300);
     shot.phoneComposer = await cdp.shot(path.join(OUT, 'mobile-chatbox.png'));
+    const phonePalette = await cdp.evaluate(`
+      document.querySelector('.palette-btn').click();
+      await new Promise(r => setTimeout(r, 220));
+      const box = document.getElementById('palette');
+      const rect = box.getBoundingClientRect();
+      const keys = box.querySelectorAll('#palette-keys button').length;
+      document.querySelectorAll('.ptab')[2].click();
+      await new Promise(r => setTimeout(r, 180));
+      const rect2 = box.getBoundingClientRect();
+      const ta = document.getElementById('msg-input');
+      ta.focus();
+      ta.value = 'stiffness ';
+      const pn = Array.from(box.querySelectorAll('#palette-keys button')).find(b => b.dataset.insert === 'pN');
+      pn.click();
+      await new Promise(r => setTimeout(r, 180));
+      return {
+        keys: keys,
+        width: Math.round(rect.width),
+        vw: window.innerWidth,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        height: Math.round(rect2.height),
+        top: Math.round(rect2.top),
+        bottom: Math.round(rect2.bottom),
+        vh: window.innerHeight,
+        inserted: ta.value
+      };
+    `);
+    check('phone: the palette opens, fits and inserts', phonePalette.keys >= 20 && phonePalette.width <= phonePalette.vw && !phonePalette.overflow && phonePalette.inserted === 'stiffness pN', JSON.stringify(phonePalette).slice(0, 200));
+    check('phone: the palette sits above the composer, inside the screen', phonePalette.top >= 0 && phonePalette.bottom <= phonePalette.vh, phonePalette.top + '..' + phonePalette.bottom + ' of ' + phonePalette.vh);
+    await cdp.evaluate(`
+      document.querySelector('.palette-btn').click();
+      document.getElementById('msg-input').value = '';
+      document.getElementById('msg-input').dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.palette-btn').click();
+      await new Promise(r => setTimeout(r, 200));
+      return true;
+    `);
+    shot.phonePalette = await cdp.shot(path.join(OUT, 'mobile-palette.png'));
+
+    const phoneHelp = await cdp.evaluate(`
+      document.querySelector('.palette-btn').click();
+      document.getElementById('help-open').click();
+      await new Promise(r => setTimeout(r, 300));
+      const overlay = document.getElementById('help-overlay');
+      const panel = document.querySelector('.help-panel').getBoundingClientRect();
+      const body = document.getElementById('help-body');
+      return {
+        visible: !overlay.hidden,
+        width: Math.round(panel.width),
+        height: Math.round(panel.height),
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        scrolls: body.scrollHeight > body.clientHeight + 4,
+        rows: body.querySelectorAll('tr').length
+      };
+    `);
+    check('phone: the help panel fits and scrolls', phoneHelp.visible && phoneHelp.width <= phoneHelp.vw && phoneHelp.height <= phoneHelp.vh && !phoneHelp.overflow && phoneHelp.scrolls && phoneHelp.rows >= 25, JSON.stringify(phoneHelp));
+    shot.phoneHelp = await cdp.shot(path.join(OUT, 'mobile-help.png'));
+    await cdp.evaluate(`
+      document.getElementById('help-close').click();
+      return true;
+    `);
+
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 
     const pass = checks.filter(c => c.pass).length;

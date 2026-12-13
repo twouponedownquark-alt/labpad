@@ -1,0 +1,89 @@
+# Why Labpad is built this way
+
+A short note on the choices behind the box, for anyone who has to change it.
+
+## The box is the product
+
+A physics group already has a chat app, a lab notebook, a plotting tool, a unit
+converter and a statistics package. What it does not have is one place where a
+number can be typed, checked, argued about and quoted later without being copied
+between them. Every switch between apps costs a retyped number, and a retyped
+number is a number nobody can trust six months later.
+
+So the effort goes into the one surface people touch every minute: the box. If
+typing `= 5 eV -> J` gives the answer in the units asked for, and `/plot` draws
+the expression in the sentence where it was written, and a pasted column comes
+back with its mean and its fit, then the calculator, the plotting tool and the
+stats tool stop being separate places.
+
+## Units are the type system
+
+A physics scratchpad that hands back `3.5` for `1 J + 1 K` is worse than useless,
+because the number looks like an answer. Every value in Labpad is a number with
+dimensions, every operator checks them, and a mismatch is an error with a reason.
+That single rule is what makes the rest safe: a derivative keeps its units, an
+integral of a force over a distance comes out in joules, a matrix of energies has
+a determinant with units, and a slope is reported as "the y unit per the x unit".
+
+The same rule applies to failures. An unknown constant, a ragged matrix, a
+variable that does not appear in the expression, an integral with no closed form:
+each one says what it expected. Nothing falls back to a plausible number.
+
+## A record does not drift
+
+A posted calculation keeps the number it was posted with. A reply to a cell keeps
+the value it was about, and shows `now ...` if that cell has changed since. A
+chart keeps the samples it was drawn from. A cell handle (`@m9`) means that cell
+even after the name it defines is redefined further down the thread.
+
+This is the difference between a notebook and a chat: in a notebook, the sentence
+you wrote in March still means what it meant in March, and the tool tells you
+when the world has moved on.
+
+## Exact beats nearly right
+
+`diff()` builds a small tree of the expression and differentiates it, so the
+answer is a formula: `6*x + 2`, not `5.9998`. A definite integral is Simpson's
+rule with a convergence check, and says so when the value has not settled. An
+eigenvalue problem is solved in closed form for 2 by 2 and 3 by 3 and by Jacobi
+rotations when the matrix is symmetric, and refused when it is outside what those
+methods cover. A complex pair is reported as `0 ± 1i` rather than dropped.
+
+## One page, no backend
+
+The whole app is four static files: `index.html`, `styles.css`, `units.js` (the
+unit engine), `mathx.js` (matrices, calculus, data) and `app.js` (threads, the
+composer, the palette, the help panel). State lives in `localStorage`. There is
+no server to deploy, no account to create, and nothing to keep running.
+
+The cost is honest: a thread does not follow you to another device, and clearing
+the browser clears the threads. That trade is deliberate for a demo that people
+should be able to open from a link and try in ten seconds.
+
+## The palette and the help panel share one table
+
+The keys on the phone and the list behind **Help** come from the same table in
+`app.js`, and `docs/chatbox.md` is written to match. A command that is not in the
+table is not offered, which is the only reliable way to keep a reference honest.
+
+## What was left out on purpose
+
+- Storing a matrix in a cell name. The name environment holds scalars with units;
+  letting a matrix into it would turn every later dimension error into a puzzle.
+- Eigenvectors, and eigenvalues of a large non-symmetric matrix. Both are easy to
+  get subtly wrong, and a wrong eigenvector is worse than no eigenvector.
+- A gradient operator. `∇` is in the palette because people write it, not because
+  the engine can compute it.
+- Accounts, sync, and sharing. That is the next real decision, not a detail.
+
+## Checking it
+
+`node check.js` drives the deployed page in headless Chrome over CDP and asserts
+165 things: the seeded threads, unit arithmetic, cell references, pins,
+documents, the plot parser, the composer, matrices, calculus, data blocks, the
+palette, the help panel, the old-page migration, and the phone layout at 390
+pixels wide. It writes the screenshots in the repository root, so the pictures in
+the README are the pictures the checks looked at.
+
+Point it at the live site rather than the local file with
+`LABPAD_URL=https://twouponedownquark-alt.github.io/labpad/ node check.js`.
