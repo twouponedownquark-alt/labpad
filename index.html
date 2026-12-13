@@ -23,14 +23,27 @@
       <button id="new-thread" class="ghost small" type="button">+ New</button>
     </div>
     <ul id="thread-list" class="thread-list"></ul>
-    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units, and can use any name defined above them in the thread.</p>
+    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread.</p>
   </aside>
 
   <main class="main">
     <div class="thread-head">
       <h1 id="thread-title" contenteditable="true" spellcheck="false"></h1>
       <p id="thread-sub" class="thread-sub"></p>
+      <div class="tabs" role="tablist">
+        <button id="tab-thread" class="tab active" type="button" role="tab" aria-selected="true">Conversation</button>
+        <button id="tab-docs" class="tab" type="button" role="tab" aria-selected="false">Documents <span id="doc-count" class="count">0</span></button>
+      </div>
     </div>
+
+    <section id="docs-panel" class="docs-panel" hidden>
+      <div class="docs-head">
+        <h2>Documents in this thread</h2>
+        <button id="new-doc" type="button">+ New document</button>
+      </div>
+      <div id="doc-list" class="doc-list"></div>
+      <p class="docs-note">A document is the artifact the thread leaves behind: the methods paragraph, the figure caption, the result someone comes back to. Type <code>@m9</code> in it and that cell's current value shows inline; edit the cell and the document follows.</p>
+    </section>
 
     <div id="messages" class="messages"></div>
 
@@ -38,10 +51,10 @@
       <div class="composer-cell">
         <div class="cell-row">
           <span class="cell-prompt">=</span>
-          <input id="cell-input" type="text" spellcheck="false" autocomplete="off" placeholder="1.380649e-23 J/K * 310 K">
+          <input id="cell-input" type="text" spellcheck="false" autocomplete="off" placeholder="1.380649e-23 J/K * 310 K      or      @m9 / 1 pN">
           <button id="cell-add" type="button">Add cell</button>
         </div>
-        <div id="cell-preview" class="cell-preview"><span class="hint">Type an expression with units. It evaluates as you type.</span></div>
+        <div id="cell-preview" class="cell-preview"><span class="hint">Type an expression with units, or @m9 to use another cell's value.</span></div>
       </div>
       <div class="composer-msg">
         <textarea id="msg-input" rows="2" placeholder="Say something. Inline math like $k_B T$ works."></textarea>

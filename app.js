@@ -1,10 +1,14 @@
-/* app.js - Labpad: threaded messages, LaTeX, and unit-aware cells.
- * State lives in memory and in localStorage. No backend, no accounts.
+/* app.js - Labpad: threaded messages, LaTeX, unit-aware cells, cell references,
+ * per-thread documents, and results shared between threads.
+ * Static single page: state lives in memory and in localStorage. No backend.
  */
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v1';
+  var STORE = 'labpad.v2';
+
+  // @m9 (a cell in this thread) or @t1.m9 / @t1.F_ceiling (a cell in another thread)
+  var REF_RE = /@([A-Za-z][A-Za-z0-9_-]*)(?:\.([A-Za-z][A-Za-z0-9_-]*))?/g;
 
   var AUTHORS = {
     priya: { name: 'Priya Raman', role: 'PI', hue: 212 },
@@ -20,6 +24,14 @@
         {
           id: 't1',
           title: 'Kinesin stall force: where is the factor of 2?',
+          docs: [
+            {
+              id: 'n1',
+              title: 'Methods: the stall force paragraph',
+              at: '09:56',
+              body: 'The stall force of the construct was measured at $7\\,\\mathrm{pN}$ in the optical trap. Dividing the free energy of ATP hydrolysis by the $8\\,\\mathrm{nm}$ step gives a ceiling of @m9, so the motor converts about @r1 of the available free energy into work. With the recalibrated step the ceiling is @m12, a difference of @m14.\n\nThese numbers are live: edit a cell above and this paragraph follows it.'
+            }
+          ],
           messages: [
             {
               id: 'm1', author: 'priya', at: '09:12',
@@ -39,6 +51,7 @@
               replies: [
                 {
                   id: 'r1', author: 'arjun', at: '09:31',
+                  pin: { threadId: 't1', handle: 'm9', text: '10.38 pN' },
                   text: 'That $10\\,\\mathrm{pN}$ is a ceiling, not a prediction. Dividing $\\Delta G$ by the step assumes every joule of hydrolysis becomes mechanical work. Multiply the measured stall force by the step and you get the work the motor actually does:',
                   cell: 'efficiency = (7 pN * step) / dG_molecule'
                 },
@@ -51,26 +64,39 @@
                   text: 'Good. Then the trap is not the problem. Arjun, put the ceiling and the efficiency number in the draft.'
                 }
               ]
-            }
+            },
+            {
+              id: 'm10', author: 'priya', at: '09:52',
+              text: 'One more check before the draft goes out. The trap calibration note says the step is closer to $8.2\\,\\mathrm{nm}$, not $8$. I am redefining it below, but the number already in the draft came from the $8\\,\\mathrm{nm}$ cell, so I want both visible.'
+            },
+            { id: 'm11', author: 'priya', at: '09:53', cell: 'step = 8.2 nm', replies: [] },
+            { id: 'm12', author: 'priya', at: '09:53', cell: 'F_ceiling_recal = dG_molecule / step', replies: [] },
+            {
+              id: 'm13', author: 'priya', at: '09:54',
+              text: 'The first cell is pinned to the cell that produced the draft number: @m9 still reads 10.38 pN even though step was redefined above it. What the calibration costs us is the difference below.',
+              replies: []
+            },
+            { id: 'm14', author: 'priya', at: '09:55', cell: 'draft_vs_recal = @m9 - F_ceiling_recal', replies: [] }
           ]
         },
         {
           id: 't2',
           title: 'Osmotic pressure in pascals, not atm',
+          docs: [],
           messages: [
             {
-              id: 'o1', author: 'priya', at: '10:02',
+              id: 'm1', author: 'priya', at: '10:02',
               text: 'Sanity check before we trust the core facility\'s osmolality number. Our buffer is $100\\,\\mathrm{mM}$ salt and the bench is at $310\\,\\mathrm{K}$.',
               replies: []
             },
-            { id: 'o2', author: 'priya', at: '10:03', cell: 'c = 100 mM', replies: [] },
-            { id: 'o3', author: 'priya', at: '10:04', cell: 'R = 8.314 J/(mol K)', replies: [] },
-            { id: 'o4', author: 'priya', at: '10:05', cell: 'T = 310 K', replies: [] },
+            { id: 'm2', author: 'priya', at: '10:03', cell: 'c = 100 mM', replies: [] },
+            { id: 'm3', author: 'priya', at: '10:04', cell: 'R = 8.314 J/(mol K)', replies: [] },
+            { id: 'm4', author: 'priya', at: '10:05', cell: 'T = 310 K', replies: [] },
             {
-              id: 'o5', author: 'priya', at: '10:06', cell: 'Pi_osm = c * R * T',
+              id: 'm5', author: 'priya', at: '10:06', cell: 'Pi_osm = c * R * T',
               replies: [
                 {
-                  id: 'o6', author: 'arjun', at: '10:20',
+                  id: 'r1', author: 'arjun', at: '10:20',
                   text: 'About $2.5\\,\\mathrm{atm}$, which is the salt alone. The core reported $290\\,\\mathrm{mOsm}$ for the full medium, so that is not a contradiction: theirs includes everything else in the recipe.'
                 }
               ]
@@ -80,19 +106,20 @@
         {
           id: 't3',
           title: 'How long does a protein take to cross an E. coli?',
+          docs: [],
           messages: [
             {
-              id: 'd1', author: 'arjun', at: '11:15',
+              id: 'm1', author: 'arjun', at: '11:15',
               text: 'Quick one for the intro: is diffusion ever the slow part in the cytoplasm?',
               replies: []
             },
-            { id: 'd2', author: 'arjun', at: '11:16', cell: 'D = 10 µm^2/s', replies: [] },
-            { id: 'd3', author: 'arjun', at: '11:17', cell: 'L = 1 µm', replies: [] },
+            { id: 'm2', author: 'arjun', at: '11:16', cell: 'D = 10 µm^2/s', replies: [] },
+            { id: 'm3', author: 'arjun', at: '11:17', cell: 'L = 1 µm', replies: [] },
             {
-              id: 'd4', author: 'arjun', at: '11:18', cell: 't_cross = L^2 / (6 * D)',
+              id: 'm4', author: 'arjun', at: '11:18', cell: 't_cross = L^2 / (6 * D)',
               replies: [
                 {
-                  id: 'd5', author: 'priya', at: '11:34',
+                  id: 'r1', author: 'priya', at: '11:34',
                   text: 'And a small metabolite is two orders of magnitude faster, around $500\\,\\mathrm{µm^2/s}$, so crossing is never the limit. Reactions are.'
                 }
               ]
@@ -102,23 +129,58 @@
         {
           id: 't4',
           title: 'Why does my rate constant keep coming out in mol/s?',
+          docs: [],
           messages: [
             {
-              id: 'e1', author: 'you', at: '12:05',
+              id: 'm1', author: 'you', at: '12:05',
               text: 'I keep getting nonsense out of the Michaelis-Menten algebra. I think I am adding a velocity to a concentration somewhere. Trying it here so the tool tells me where.',
               replies: []
             },
-            { id: 'e2', author: 'you', at: '12:06', cell: 'v_max = 1e-6 mol/(L s)', replies: [] },
-            { id: 'e3', author: 'you', at: '12:07', cell: 'K_M = 50 µM', replies: [] },
+            { id: 'm2', author: 'you', at: '12:06', cell: 'v_max = 1e-6 mol/(L s)', replies: [] },
+            { id: 'm3', author: 'you', at: '12:07', cell: 'K_M = 50 µM', replies: [] },
             {
-              id: 'e4', author: 'you', at: '12:08', cell: 'v_max + K_M',
+              id: 'm4', author: 'you', at: '12:08', cell: 'v_max + K_M',
               replies: [
                 {
-                  id: 'e5', author: 'priya', at: '12:14',
+                  id: 'r1', author: 'priya', at: '12:14',
                   text: 'That red box is the point of the thing. It refuses instead of handing you a number with the wrong units, which is what a plain calculator does.'
                 }
               ]
+            },
+            {
+              id: 'm5', author: 'you', at: '12:10',
+              text: 'And pointing at a cell that does not exist should fail the same way, instead of quietly guessing:',
+              replies: []
+            },
+            { id: 'm6', author: 'you', at: '12:11', cell: 'K_M + @nope', replies: [] }
+          ]
+        },
+        {
+          id: 't5',
+          title: 'Figure 1 caption: numbers pulled from the kinesin thread',
+          docs: [
+            {
+              id: 'n1',
+              title: 'Figure 1 caption (draft)',
+              at: '15:08',
+              body: 'Measured stall force ($7\\,\\mathrm{pN}$) against the computed ceiling of @t1.F_ceiling, which leaves headroom of @headroom. The draft used a step of @t1.m8; the recalibrated step is @t1.step.\n\nNothing here is retyped: every number is a reference into the kinesin thread.'
             }
+          ],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '15:02',
+              text: 'Caption for Fig 1. Instead of retyping the ceiling, this thread pulls it out of the kinesin thread. If a cell there changes, this thread follows.',
+              replies: []
+            },
+            { id: 'm2', author: 'priya', at: '15:03', cell: 'F_ceiling_now = @t1.F_ceiling', replies: [] },
+            { id: 'm3', author: 'priya', at: '15:04', cell: 'headroom = F_ceiling_now / 7 pN', replies: [] },
+            {
+              id: 'm4', author: 'arjun', at: '15:06',
+              text: 'Worth keeping straight in the caption: a handle pins the exact cell (@t1.m8 is the step we started from), a name follows that thread\'s current definition (@t1.step is the recalibrated one).',
+              replies: []
+            },
+            { id: 'm5', author: 'arjun', at: '15:06', cell: 'step_then = @t1.m8', replies: [] },
+            { id: 'm6', author: 'arjun', at: '15:07', cell: 'step_now = @t1.step', replies: [] }
           ]
         }
       ]
@@ -130,13 +192,20 @@
   var state = load();
   var activeId = state.threads.length ? state.threads[0].id : null;
   var replyTo = null;
+  var view = 'thread';       // 'thread' | 'docs'
+  var editingDoc = null;     // doc id being edited
+  var cellCache = {};        // "threadId|itemId" -> result
+  var computing = {};        // cycle guard
 
   function load() {
     try {
       var raw = localStorage.getItem(STORE);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.threads) && parsed.threads.length) return parsed;
+        if (parsed && Array.isArray(parsed.threads) && parsed.threads.length) {
+          parsed.threads.forEach(function (t) { if (!Array.isArray(t.docs)) t.docs = []; });
+          return parsed;
+        }
       }
     } catch (e) { /* fall through to seed */ }
     return seed();
@@ -144,10 +213,6 @@
 
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* private mode */ }
-  }
-
-  function uid(prefix) {
-    return (prefix || 'x') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
 
   function nowLabel() {
@@ -160,29 +225,115 @@
     return null;
   }
 
-  /* ------------------------------------------------------------- computing */
+  function threadById(id) {
+    for (var i = 0; i < state.threads.length; i++) if (state.threads[i].id === id) return state.threads[i];
+    return null;
+  }
 
-  // Every cell in a thread is evaluated in reading order, so a cell can use any
-  // name defined above it. Editing one cell recomputes everything below it.
-  function computeThread(thread) {
-    var env = {};
-    thread.messages.forEach(function (msg) {
-      msg._res = msg.cell ? Units.evaluate(msg.cell, env) : null;
-      (msg.replies || []).forEach(function (rep) {
-        rep._res = rep.cell ? Units.evaluate(rep.cell, env) : null;
-      });
+  /* ------------------------------------------------------- reading order */
+
+  // A thread reads top to bottom, with each message's replies counted as part
+  // of that message. Cells are evaluated in this order, so a cell can use any
+  // name defined above it.
+  function flatten(thread) {
+    var out = [];
+    (thread.messages || []).forEach(function (m) {
+      out.push(m);
+      (m.replies || []).forEach(function (r) { out.push(r); });
+    });
+    return out;
+  }
+
+  function itemById(thread, id) {
+    var items = flatten(thread);
+    for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
+    return null;
+  }
+
+  // The last cell in a thread that defines `name`. So @t1.step is that thread's
+  // current value of step, while @t1.m8 is the exact cell, whatever came later.
+  function lastDefiner(thread, name) {
+    var found = null;
+    flatten(thread).forEach(function (it) {
+      if (!it.cell) return;
+      var m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(it.cell);
+      if (m && m[1] === name) found = it;
+    });
+    return found;
+  }
+
+  /* --------------------------------------------------------- references */
+
+  // A referenced cell's value is substituted as an SI literal, so the unit
+  // engine sees a plain quantity and keeps checking dimensions as usual.
+  function siLiteral(q) {
+    var s = '(' + String(q.v);
+    var d = Units.dimString(q.d);
+    if (d) s += ' * ' + d.split('·').join(' * ');
+    return s + ')';
+  }
+
+  function resolveRef(spec, fromThread) {
+    var threadId = fromThread.id;
+    var target = spec;
+    var dot = spec.indexOf('.');
+    if (dot > 0) { threadId = spec.slice(0, dot); target = spec.slice(dot + 1); }
+    var thread = threadById(threadId);
+    if (!thread) throw new Error('no thread "@' + threadId + '"');
+    var item = itemById(thread, target) || lastDefiner(thread, target);
+    if (!item) throw new Error('unknown cell "@' + spec + '"');
+    if (!item.cell) throw new Error('"@' + spec + '" is a message, not a cell');
+    var res = computeCell(thread, item.id);
+    if (!res || !res.ok) throw new Error('"@' + spec + '" has an error: ' + (res ? res.error : 'not evaluated'));
+    return res.quantity;
+  }
+
+  function expandRefs(expr, thread) {
+    return String(expr).replace(REF_RE, function (whole, a, b) {
+      return siLiteral(resolveRef(b ? a + '.' + b : a, thread));
     });
   }
 
-  function envAfterThread(thread) {
+  function evalCell(item, thread, env) {
+    var expanded;
+    try {
+      expanded = expandRefs(item.cell, thread);
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
+    return Units.evaluate(expanded, env);
+  }
+
+  function computeCell(thread, handle) {
+    var key = thread.id + '|' + handle;
+    if (Object.prototype.hasOwnProperty.call(cellCache, key)) return cellCache[key];
+    if (computing[key]) throw new Error('circular reference at "@' + handle + '"');
+    computing[key] = true;
+    try {
+      var env = {};
+      var items = flatten(thread);
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var res = it.cell ? evalCell(it, thread, env) : null;
+        cellCache[thread.id + '|' + it.id] = res;
+        if (it.id === handle) {
+          if (!it.cell) throw new Error('"@' + handle + '" is a message, not a cell');
+          return res;
+        }
+      }
+      throw new Error('unknown cell "@' + handle + '"');
+    } finally {
+      delete computing[key];
+    }
+  }
+
+  function computeThread(thread) {
     var env = {};
-    thread.messages.forEach(function (msg) {
-      if (msg.cell) Units.evaluate(msg.cell, env);
-      (msg.replies || []).forEach(function (rep) {
-        if (rep.cell) Units.evaluate(rep.cell, env);
-      });
+    flatten(thread).forEach(function (it) {
+      var res = it.cell ? evalCell(it, thread, env) : null;
+      it._res = res;
+      cellCache[thread.id + '|' + it.id] = res;
     });
-    return env;
   }
 
   /* ------------------------------------------------------------- rendering */
@@ -204,25 +355,45 @@
     return '<code class="tex-fallback">' + esc(tex) + '</code>';
   }
 
-  function fmtPlain(s) {
+  function refChip(spec) {
+    return '<span class="ref" title="cell reference">@' + esc(spec) + '</span>';
+  }
+
+  // In a document a reference shows the cell's current value; in a message it
+  // is just marked as a reference.
+  function liveRef(spec, thread) {
+    try {
+      var q = resolveRef(spec, thread);
+      var f = Units.formatQuantity(q);
+      return '<span class="ref ref-live" title="@' + esc(spec) + '">' + esc(f.text) + '</span>';
+    } catch (err) {
+      return '<span class="ref ref-err" title="' + esc(err.message || String(err)) + '">@' + esc(spec) + '</span>';
+    }
+  }
+
+  function fmtPlain(s, thread, live) {
     var out = esc(s);
     out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+    out = out.replace(REF_RE, function (whole, a, b) {
+      var spec = b ? a + '.' + b : a;
+      return live ? liveRef(spec, thread) : refChip(spec);
+    });
     return out;
   }
 
-  function renderText(text) {
+  function renderText(text, thread, live) {
     var out = '';
     var re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
     var last = 0;
     var m;
     while ((m = re.exec(text)) !== null) {
-      out += fmtPlain(text.slice(last, m.index));
+      out += fmtPlain(text.slice(last, m.index), thread, live);
       if (m[1] != null) out += '<div class="math-block">' + mathHtml(m[1], true) + '</div>';
       else out += '<span class="math-inline">' + mathHtml(m[2], false) + '</span>';
       last = re.lastIndex;
     }
-    out += fmtPlain(text.slice(last));
+    out += fmtPlain(text.slice(last), thread, live);
     return out;
   }
 
@@ -242,15 +413,29 @@
       '<span class="time">' + esc(at) + '</span></div>';
   }
 
-  function cellHtml(item) {
+  function exprHtml(expr) {
+    return esc(expr).replace(REF_RE, function (whole, a, b) {
+      return refChip(b ? a + '.' + b : a);
+    });
+  }
+
+  function cellHtml(item, thread) {
     var res = item._res || { ok: false, error: 'not evaluated' };
     var cls = res.ok ? 'cell' : 'cell cell-err';
     var out = '<div class="' + cls + '" data-cell="' + esc(item.id) + '">';
-    out += '<div class="cell-expr"><span class="cell-eq">=</span><code>' + esc(item.cell) + '</code>' +
-      '<span class="cell-tools"><button type="button" data-act="edit-cell" data-id="' + esc(item.id) + '">edit</button></span></div>';
+    out += '<div class="cell-expr"><span class="cell-eq">=</span><code>' + exprHtml(item.cell) + '</code>' +
+      '<span class="cell-tools">' +
+      '<button type="button" class="cell-ref" data-act="use-ref" data-id="' + esc(item.id) +
+      '" title="Insert @' + esc(item.id) + ' into the cell box">@' + esc(item.id) + '</button>' +
+      '<button type="button" data-act="edit-cell" data-id="' + esc(item.id) + '">edit</button>' +
+      '</span></div>';
     if (res.ok) {
       out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.text) + '</span></div>';
       if (res.base) out += '<div class="cell-base">SI base units: ' + esc(res.base) + '</div>';
+      if (res.name) {
+        out += '<div class="cell-named">named result <b>' + esc(res.name) + '</b> · any thread can use <code>@' +
+          esc(thread.id) + '.' + esc(res.name) + '</code></div>';
+      }
     } else {
       out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.error) + '</span></div>';
     }
@@ -258,20 +443,37 @@
     return out;
   }
 
-  function messageHtml(msg, isReply) {
+  function pinHtml(pin, thread) {
+    var now = null;
+    try {
+      var t = threadById(pin.threadId) || thread;
+      var it = itemById(t, pin.handle);
+      if (it && it.cell) {
+        var res = computeCell(t, it.id);
+        if (res && res.ok) now = res.text;
+      }
+    } catch (e) { now = null; }
+    var out = '<div class="pin">pinned to <span class="ref">@' + esc(pin.handle) + '</span>' +
+      (pin.text ? ' <span class="pin-val">' + esc(pin.text) + '</span>' : '');
+    if (now && pin.text && now !== pin.text) out += ' <span class="pin-drift">now ' + esc(now) + '</span>';
+    return out + '</div>';
+  }
+
+  function messageHtml(msg, isReply, thread) {
     var cls = 'msg' + (msg.cell && !msg.text ? ' msg-cell' : '');
     var out = '<article class="' + cls + '" data-msg="' + esc(msg.id) + '">';
     out += avatar(msg.author);
     out += '<div class="msg-body">';
     out += head(msg.author, msg.at);
-    if (msg.text) out += '<div class="msg-text">' + renderText(msg.text) + '</div>';
-    if (msg.cell) out += cellHtml(msg);
+    if (msg.pin) out += pinHtml(msg.pin, thread);
+    if (msg.text) out += '<div class="msg-text">' + renderText(msg.text, thread, false) + '</div>';
+    if (msg.cell) out += cellHtml(msg, thread);
     if (!isReply) {
       out += '<div class="msg-actions"><button type="button" data-act="reply" data-id="' + esc(msg.id) + '">Reply</button></div>';
     }
     if (msg.replies && msg.replies.length) {
       out += '<div class="replies">';
-      msg.replies.forEach(function (rep) { out += messageHtml(rep, true); });
+      msg.replies.forEach(function (rep) { out += messageHtml(rep, true, thread); });
       out += '</div>';
     }
     out += '</div></article>';
@@ -288,16 +490,68 @@
         if (m.cell) cells++;
         (m.replies || []).forEach(function (r) { if (r.cell) cells++; });
       });
+      var docs = (t.docs || []).length;
       html += '<li><button type="button" data-thread="' + esc(t.id) + '"' +
         (t.id === activeId ? ' class="active"' : '') + '>' +
         '<span class="t-title">' + esc(t.title) + '</span>' +
-        '<span class="t-meta">' + msgs + ' message' + (msgs === 1 ? '' : 's') + ' · ' + cells + ' cell' + (cells === 1 ? '' : 's') + '</span>' +
+        '<span class="t-meta">' + msgs + ' message' + (msgs === 1 ? '' : 's') + ' · ' + cells + ' cell' + (cells === 1 ? '' : 's') +
+        (docs ? ' · ' + docs + ' doc' + (docs === 1 ? '' : 's') : '') + '</span>' +
         '</button></li>';
     });
     list.innerHTML = html;
   }
 
+  function docHtml(doc, thread) {
+    if (editingDoc === doc.id) {
+      return '<div class="doc doc-editing" data-doc="' + esc(doc.id) + '">' +
+        '<input class="doc-title-input" type="text" value="' + esc(doc.title) + '" placeholder="Document title" aria-label="Document title">' +
+        '<textarea class="doc-body-input" rows="7" aria-label="Document body" placeholder="Write the note. $k_B T$ renders as math, @m9 shows a cell\'s current value.">' + esc(doc.body) + '</textarea>' +
+        '<div class="doc-actions"><button type="button" class="primary" data-act="save-doc" data-id="' + esc(doc.id) + '">Save</button>' +
+        '<button type="button" data-act="cancel-doc">Cancel</button></div></div>';
+    }
+    return '<div class="doc" data-doc="' + esc(doc.id) + '">' +
+      '<div class="doc-head"><h3>' + esc(doc.title) + '</h3>' +
+      (doc.at ? '<span class="doc-meta">' + esc(doc.at) + '</span>' : '') +
+      '<span class="doc-actions"><button type="button" data-act="edit-doc" data-id="' + esc(doc.id) + '">Edit</button>' +
+      '<button type="button" class="danger" data-act="delete-doc" data-id="' + esc(doc.id) + '">Delete</button></span></div>' +
+      '<div class="doc-body">' + (doc.body && doc.body.trim() ? renderText(doc.body, thread, true) : '<span class="hint">Empty document.</span>') + '</div></div>';
+  }
+
+  function renderDocs(thread) {
+    var docs = thread.docs || [];
+    document.getElementById('doc-count').textContent = String(docs.length);
+    var list = document.getElementById('doc-list');
+    if (!docs.length) {
+      list.innerHTML = '<p class="hint docs-empty">No documents in this thread yet. A document is where a thread leaves an artifact: the methods paragraph, the figure caption, the result someone comes back to.</p>';
+      return;
+    }
+    var html = '';
+    docs.forEach(function (d) { html += docHtml(d, thread); });
+    list.innerHTML = html;
+  }
+
+  function setView(v) {
+    view = v;
+    var main = document.querySelector('.main');
+    var docsPanel = document.getElementById('docs-panel');
+    var messages = document.getElementById('messages');
+    var composer = document.querySelector('.composer');
+    var tabThread = document.getElementById('tab-thread');
+    var tabDocs = document.getElementById('tab-docs');
+    var docs = v === 'docs';
+    main.classList.toggle('docs-view', docs);
+    docsPanel.hidden = !docs;
+    messages.hidden = docs;
+    composer.hidden = docs;
+    tabThread.classList.toggle('active', !docs);
+    tabDocs.classList.toggle('active', docs);
+    tabThread.setAttribute('aria-selected', String(!docs));
+    tabDocs.setAttribute('aria-selected', String(docs));
+  }
+
   function render(opts) {
+    cellCache = {};
+    computing = {};
     renderSidebar();
     var thread = activeThread();
     if (!thread) return;
@@ -305,21 +559,21 @@
     document.getElementById('thread-title').textContent = thread.title;
 
     var cells = 0;
-    thread.messages.forEach(function (m) {
-      if (m.cell) cells++;
-      (m.replies || []).forEach(function (r) { if (r.cell) cells++; });
-    });
+    flatten(thread).forEach(function (it) { if (it.cell) cells++; });
+    var docs = (thread.docs || []).length;
     document.getElementById('thread-sub').textContent =
       thread.messages.length + ' message' + (thread.messages.length === 1 ? '' : 's') +
       ' · ' + cells + ' live cell' + (cells === 1 ? '' : 's') +
-      ' · every cell sees the names defined above it';
+      (docs ? ' · ' + docs + ' document' + (docs === 1 ? '' : 's') : '') +
+      ' · cells can point at other cells with @m9';
 
     var box = document.getElementById('messages');
     var html = '';
-    thread.messages.forEach(function (m) { html += messageHtml(m, false); });
+    thread.messages.forEach(function (m) { html += messageHtml(m, false, thread); });
     box.innerHTML = html;
+    renderDocs(thread);
+    setView(view);
     if (opts && opts.scrollEnd) box.scrollTop = box.scrollHeight;
-
     renderReplyBanner();
   }
 
@@ -328,10 +582,19 @@
     var existing = document.getElementById('reply-banner');
     if (existing) existing.remove();
     if (!replyTo) return;
+    var thread = activeThread();
+    var target = thread ? itemById(thread, replyTo) : null;
+    var who = target ? (AUTHORS[target.author] || { name: target.author }).name : 'that message';
+    var label = 'Replying to ' + who;
+    if (target && target.cell) {
+      var res = target._res;
+      label += ' · pinned to <span class="ref">@' + esc(target.id) + '</span>' +
+        (res && res.ok ? ' <span class="pin-val">→ ' + esc(res.text) + '</span>' : '');
+    }
     var banner = document.createElement('div');
     banner.id = 'reply-banner';
     banner.className = 'reply-banner';
-    banner.innerHTML = '<span>Replying in a thread under that message</span>' +
+    banner.innerHTML = '<span>' + label + '</span>' +
       '<button type="button" id="reply-cancel">Cancel</button>';
     host.parentNode.insertBefore(banner, host);
   }
@@ -343,11 +606,10 @@
     var raw = input.value.trim();
     if (!raw) {
       out.className = 'cell-preview';
-      out.innerHTML = '<span class="hint">Type an expression with units. It evaluates as you type.</span>';
+      out.innerHTML = '<span class="hint">Type an expression with units, or @m9 to use another cell\'s value.</span>';
       return;
     }
-    var env = thread ? envAfterThread(thread) : {};
-    var res = Units.evaluate(raw, env);
+    var res = thread ? evalCell({ cell: raw }, thread, envAfterThread(thread)) : { ok: false, error: 'no thread' };
     if (res.ok) {
       out.className = 'cell-preview';
       out.innerHTML = '<span class="val">→ ' + esc(res.text) + '</span>' +
@@ -358,45 +620,86 @@
     }
   }
 
+  function envAfterThread(thread) {
+    var env = {};
+    flatten(thread).forEach(function (it) {
+      if (it.cell) evalCell(it, thread, env);
+    });
+    return env;
+  }
+
   /* --------------------------------------------------------------- actions */
+
+  function nextId(thread, prefix) {
+    var max = 0;
+    var re = new RegExp('^' + prefix + '(\\d+)$');
+    flatten(thread).forEach(function (it) {
+      var m = re.exec(it.id);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return prefix + (max + 1);
+  }
+
+  function nextThreadId() {
+    var max = 0;
+    state.threads.forEach(function (t) {
+      var m = /^t(\d+)$/.exec(t.id);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return 't' + (max + 1);
+  }
+
+  function pinFor(thread, parent) {
+    if (!parent || !parent.cell) return null;
+    var res = parent._res;
+    return { threadId: thread.id, handle: parent.id, text: res && res.ok ? res.text : '' };
+  }
 
   function addCell(expr, author) {
     var thread = activeThread();
     if (!thread || !expr.trim()) return;
-    var msg = { id: uid('c'), author: author || 'you', at: nowLabel(), cell: expr.trim(), replies: [] };
+    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), cell: expr.trim(), replies: [] };
     if (replyTo) {
-      var parent = findMessage(thread, replyTo);
-      if (parent) parent.replies.push(msg);
-      else thread.messages.push(msg);
-    } else {
-      thread.messages.push(msg);
+      var parent = itemById(thread, replyTo);
+      if (parent && thread.messages.indexOf(parent) >= 0) {
+        msg.id = nextId(thread, 'r');
+        msg.pin = pinFor(thread, parent);
+        parent.replies = parent.replies || [];
+        parent.replies.push(msg);
+        finishAdd(thread);
+        return;
+      }
     }
-    save();
-    render({ scrollEnd: true });
+    thread.messages.push(msg);
+    finishAdd(thread);
   }
 
   function addMessage(text, author) {
     var thread = activeThread();
     if (!thread || !text.trim()) return;
-    var msg = { id: uid('m'), author: author || 'you', at: nowLabel(), text: text.trim(), replies: [] };
+    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), text: text.trim(), replies: [] };
     if (replyTo) {
-      var parent = findMessage(thread, replyTo);
-      if (parent) parent.replies.push(msg);
-      else thread.messages.push(msg);
-    } else {
-      thread.messages.push(msg);
+      var parent = itemById(thread, replyTo);
+      if (parent && thread.messages.indexOf(parent) >= 0) {
+        msg.id = nextId(thread, 'r');
+        msg.pin = pinFor(thread, parent);
+        parent.replies = parent.replies || [];
+        parent.replies.push(msg);
+        finishAdd(thread);
+        return;
+      }
     }
+    thread.messages.push(msg);
+    finishAdd(thread);
+  }
+
+  function finishAdd(thread) {
     save();
     render({ scrollEnd: true });
   }
 
   function findMessage(thread, id) {
-    for (var i = 0; i < thread.messages.length; i++) {
-      var m = thread.messages[i];
-      if (m.id === id) return m;
-      for (var j = 0; j < (m.replies || []).length; j++) if (m.replies[j].id === id) return m.replies[j];
-    }
-    return null;
+    return itemById(thread, id);
   }
 
   function startEditCell(id) {
@@ -424,16 +727,75 @@
     });
   }
 
+  function newDoc() {
+    var thread = activeThread();
+    if (!thread) return;
+    thread.docs = thread.docs || [];
+    var n = 1;
+    thread.docs.forEach(function (d) {
+      var m = /^n(\d+)$/.exec(d.id);
+      if (m) n = Math.max(n, parseInt(m[1], 10) + 1);
+    });
+    var doc = { id: 'n' + n, title: 'Untitled document', body: '', at: nowLabel() };
+    thread.docs.push(doc);
+    editingDoc = doc.id;
+    save();
+    view = 'docs';
+    render();
+    var title = document.querySelector('.doc-title-input');
+    if (title) { title.focus(); title.select(); }
+  }
+
+  function saveDoc(id) {
+    var thread = activeThread();
+    var doc = null;
+    (thread.docs || []).forEach(function (d) { if (d.id === id) doc = d; });
+    if (!doc) return;
+    var host = document.querySelector('[data-doc="' + id + '"]');
+    var titleInput = host.querySelector('.doc-title-input');
+    var bodyInput = host.querySelector('.doc-body-input');
+    doc.title = (titleInput.value || '').trim() || 'Untitled document';
+    doc.body = bodyInput.value;
+    doc.at = nowLabel();
+    editingDoc = null;
+    save();
+    render();
+  }
+
+  function deleteDoc(id) {
+    var thread = activeThread();
+    var doc = null;
+    (thread.docs || []).forEach(function (d) { if (d.id === id) doc = d; });
+    if (!doc) return;
+    if (!window.confirm('Delete "' + doc.title + '"? The document is removed from this thread.')) return;
+    thread.docs = thread.docs.filter(function (d) { return d.id !== id; });
+    if (editingDoc === id) editingDoc = null;
+    save();
+    render();
+  }
+
+  function useRef(id) {
+    var inp = document.getElementById('cell-input');
+    var ref = '@' + id;
+    var v = inp.value;
+    inp.value = v && !/[\s(]$/.test(v) ? v + ' ' + ref : v + ref;
+    inp.focus();
+    previewCell();
+  }
+
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc');
     if (!target) return;
 
     if (target.id === 'new-thread') {
-      var t = { id: uid('t'), title: 'New thread', messages: [] };
+      var t = { id: nextThreadId(), title: 'New thread', messages: [], docs: [] };
       state.threads.push(t);
       activeId = t.id;
+      replyTo = null;
+      editingDoc = null;
+      view = 'thread';
       save();
       render();
       document.getElementById('thread-title').focus();
@@ -444,6 +806,8 @@
       state = seed();
       activeId = state.threads[0].id;
       replyTo = null;
+      editingDoc = null;
+      view = 'thread';
       save();
       render();
       return;
@@ -453,6 +817,9 @@
       renderReplyBanner();
       return;
     }
+    if (target.id === 'tab-thread') { setView('thread'); return; }
+    if (target.id === 'tab-docs') { setView('docs'); return; }
+    if (target.id === 'new-doc') { newDoc(); return; }
     if (target.id === 'msg-send') {
       var text = document.getElementById('msg-input').value;
       if (!text.trim()) return;
@@ -475,6 +842,7 @@
     if (target.dataset.thread) {
       activeId = target.dataset.thread;
       replyTo = null;
+      editingDoc = null;
       render();
       return;
     }
@@ -485,12 +853,27 @@
       document.getElementById('msg-input').focus();
     } else if (act === 'edit-cell') {
       startEditCell(target.dataset.id);
+    } else if (act === 'use-ref') {
+      useRef(target.dataset.id);
     } else if (act === 'save-cell') {
       var item = findMessage(activeThread(), target.dataset.id);
       var input = target.parentNode.parentNode.querySelector('input');
       if (item && input) { item.cell = input.value; save(); render(); }
     } else if (act === 'cancel-cell') {
       render();
+    } else if (act === 'edit-doc') {
+      editingDoc = target.dataset.id;
+      view = 'docs';
+      render();
+      var ti = document.querySelector('.doc-title-input');
+      if (ti) ti.focus();
+    } else if (act === 'save-doc') {
+      saveDoc(target.dataset.id);
+    } else if (act === 'cancel-doc') {
+      editingDoc = null;
+      render();
+    } else if (act === 'delete-doc') {
+      deleteDoc(target.dataset.id);
     }
   });
 
@@ -533,5 +916,19 @@
   });
 
   render();
-  window.Labpad = { state: state, render: render, seed: seed, setState: function (s) { state = s; activeId = s.threads[0].id; render(); } };
+  window.Labpad = {
+    state: state,
+    getState: function () { return state; },
+    render: render,
+    seed: seed,
+    setState: function (s) { state = s; activeId = s.threads[0].id; view = 'thread'; editingDoc = null; render(); },
+    valueOf: function (threadId, handle) {
+      var t = threadById(threadId);
+      if (!t) return 'no thread';
+      try {
+        var res = computeCell(t, handle);
+        return res && res.ok ? res.text : (res ? res.error : 'none');
+      } catch (err) { return err.message; }
+    }
+  };
 })();

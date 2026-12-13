@@ -384,7 +384,7 @@
     return dimString(d);
   }
 
-  var COMMON_PREFIXES = [['G', 1e9], ['M', 1e6], ['k', 1e3], ['m', 1e-3], ['µ', 1e-6], ['n', 1e-9], ['p', 1e-12]];
+  var COMMON_PREFIXES = [['G', 1e9], ['M', 1e6], ['k', 1e3], ['m', 1e-3], ['µ', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15], ['a', 1e-18]];
 
   function autoPrefix(v, sym, power) {
     var e = power || 1;
