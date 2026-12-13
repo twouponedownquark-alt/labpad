@@ -261,9 +261,40 @@ class CDP {
     await sleep(300);
     const shot2file = await cdp.shot(path.join(OUT, 'units-error.png'), false);
 
+    // phone-sized layout: the thread strip must stay reachable
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(400);
+    await cdp.send('Page.navigate', { url: PAGE + '?mobile=1' });
+    for (let i = 0; i < 24; i++) {
+      await sleep(250);
+      const n = await cdp.evaluate("return document.querySelectorAll('#messages .cell-out .val').length;");
+      if (n >= 9) break;
+    }
+    await sleep(500);
+    const mobile = await cdp.evaluate(`
+      return {
+        vw: window.innerWidth,
+        heading: document.querySelector('#thread-title').textContent,
+        msgs: document.querySelectorAll('#messages .msg').length,
+        cells: document.querySelectorAll('#messages .cell').length,
+        strip: getComputedStyle(document.querySelector('.sidebar')).display,
+        threads: document.querySelectorAll('#thread-list button').length,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        katex: document.querySelectorAll('#messages .katex').length,
+        vals: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent),
+        per: Array.from(document.querySelectorAll('#messages .cell')).map(c => (c.querySelector('.cell-out .val') ? 'out' : 'NOOUT:' + c.innerText.replace(/\s+/g, ' ').slice(0, 50))).slice(0, 4)
+      };
+    `);
+    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 4, mobile.strip + ', ' + mobile.threads + ' threads');
+    check('phone: no sideways scroll', !mobile.overflow, 'scrollWidth vs vw ' + mobile.vw);
+    check('phone: math and cells render', mobile.katex > 0 && mobile.vals.some(v => v.includes('10.38 pN')), JSON.stringify(mobile.per));
+    const shot3 = await cdp.shot(path.join(OUT, 'mobile.png'), false);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+
     const pass = checks.filter(c => c.pass).length;
-    for (const c of checks) console.log((c.pass ? 'PASS ' : 'FAIL ') + c.name + (c.pass ? '' : '   >> ' + String(c.detail).slice(0, 200)));
-    console.log('screenshots: ' + shot1 + ' , ' + shot2file + ' (' + shot2 + ')');
+    for (const c of checks) console.log((c.pass ? 'PASS ' : 'FAIL ') + c.name + (c.pass ? '' : '   >> ' + String(c.detail).slice(0, 500)));
+    console.log('screenshots: ' + shot1 + ' , ' + shot2file + ' , ' + shot3 + ' (' + shot2 + ')');
     console.log(`\n${pass}/${checks.length} checks passed`);
     if (pass !== checks.length) process.exitCode = 1;
   } finally {

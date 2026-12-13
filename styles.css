@@ -223,7 +223,35 @@ button.primary:hover { background: #2a54b8; }
 .katex { font-size: 1.02em; }
 .tex-fallback { font-family: var(--mono); font-size: 12.5px; background: #f1f1ec; padding: 1px 5px; border-radius: 4px; }
 
+/* Narrow screens (phones): the thread list becomes a strip above the thread,
+   so every seeded thread stays reachable without a sidebar. */
 @media (max-width: 860px) {
-  .sidebar { display: none; }
-  .messages, .thread-head, .composer { padding-left: 14px; padding-right: 14px; }
+  .topbar { padding: 8px 14px; gap: 10px; }
+  .brand .tag, .topbar-right .pill { display: none; }
+  .topbar-right button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+  .app { flex-direction: column; }
+  .sidebar {
+    width: auto;
+    flex: 0 0 auto;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .sidebar-head, .sidebar-note { display: none; }
+  .thread-list { display: flex; gap: 6px; }
+  .thread-list li { margin: 0; flex: 0 0 auto; max-width: 62vw; }
+  .thread-list button { padding: 5px 9px; }
+  .thread-list .t-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  .thread-list .t-meta { display: none; }
+  .thread-head { padding: 12px 14px 8px; }
+  .thread-head h1 { font-size: 16px; }
+  .thread-sub { font-size: 12px; }
+  .messages { padding: 12px 14px 6px; }
+  .composer { padding: 8px 14px 12px; }
+  .cell-row { flex-wrap: wrap; }
+  #cell-input { min-width: 0; }
+  .composer-msg { align-items: stretch; }
 }
+

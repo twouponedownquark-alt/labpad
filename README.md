@@ -21,8 +21,13 @@ So the MVP is deliberately small. It tests whether a thread with live cells feel
 - **Edit a cell and everything below it recomputes.** Change `k_B` and every downstream result updates.
 - **Dimension errors are shown, not swallowed.**
 - **State persists** in `localStorage`; "Reset demo data" restores the seeded threads.
+- **Works on a phone.** Below 860px the sidebar becomes a horizontal thread strip, so every thread stays reachable. Open the Pages URL on a phone to try it.
 
 ![Dimension errors](units-error.png)
+
+On a phone (390x844):
+
+<img src="mobile.png" alt="Labpad on a phone" width="320">
 
 ## The unit engine (`units.js`)
 
@@ -59,7 +64,7 @@ styles.css     all styling
 app.js         threads, messages, rendering, editing, localStorage
 units.js       the unit-aware expression evaluator
 check.js       headless-Chrome test harness (also writes the two screenshots)
-screenshot.png, units-error.png
+screenshot.png, units-error.png, mobile.png
 ```
 
 ## Run it
@@ -68,7 +73,7 @@ Open `index.html` in a browser. KaTeX comes from a CDN, so math rendering needs 
 
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 27 things: thread and message counts, KaTeX nodes present, every number in the table above, the dimension error, the live preview (good and bad expressions), adding a cell through the UI, replying through the UI, and that editing a cell recomputes downstream results. It needs Chrome at `/usr/bin/google-chrome` and writes both screenshots.
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 27 things: thread and message counts, KaTeX nodes present, every number in the table above, the dimension error, the live preview (good and bad expressions), adding a cell through the UI, replying through the UI, and that editing a cell recomputes downstream results. It then reloads at a phone viewport (390x844) and checks the thread strip, that nothing scrolls sideways, and that math and values still render. It needs Chrome at `/usr/bin/google-chrome` and writes all three screenshots.
 
 ## What this is not
 
