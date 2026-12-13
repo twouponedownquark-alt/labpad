@@ -126,7 +126,7 @@ class CDP {
       };
     `);
     check('page title', boot.title.includes('Labpad'), boot.title);
-    check('eleven threads in the sidebar', boot.threads === 11, boot.threads + ' threads');
+    check('twelve threads in the sidebar', boot.threads === 12, boot.threads + ' threads');
     check('thread 1 renders 17 message nodes and 12 cells', boot.messages === 17 && boot.cells === 12, boot.messages + ' msg nodes, ' + boot.cells + ' cells');
     check('KaTeX rendered math', boot.katex > 0 && boot.fallback === 0, boot.katex + ' katex nodes, ' + boot.fallback + ' fallbacks');
     check('kinesin ceiling = 10.38 pN', boot.outputs.some(o => o.includes('10.38 pN')), boot.outputs.join(' | '));
@@ -1150,6 +1150,199 @@ class CDP {
     check('the help panel does not scroll the page sideways', !help.overflow, String(help.overflow));
     check('/help opens the panel instead of posting', /not posted/.test(help.helpPreview) && help.openedByCommand && help.posted === 0 && help.composerCleared === '', JSON.stringify([help.openedByCommand, help.posted, help.composerCleared]));
 
+    /* ------------------------------------------------------- v5: the slider */
+
+    const slider = await cdp.evaluate(`
+      const r = {};
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      r.title = document.querySelector('#thread-title').textContent;
+      r.sliders = document.querySelectorAll('#messages input[type=range]').length;
+      r.range = Array.from(document.querySelectorAll('#messages .slider-range')).map(e => e.textContent);
+      r.exprs = Array.from(document.querySelectorAll('#messages .cell-slider .cell-expr code')).map(e => e.textContent);
+      r.outs = Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent);
+      const input = document.querySelector('#messages input[data-slider="m2"]');
+      r.min = input.min;
+      r.max = input.max;
+      r.ticksBefore = Array.from(document.querySelectorAll('#messages .plot-tick')).map(e => e.textContent);
+      input.value = 400;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(z => setTimeout(z, 220));
+      r.afterOuts = Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent);
+      r.afterExpr = document.querySelector('#messages .cell[data-cell="m2"] .cell-expr code').textContent;
+      r.afterLabel = document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent;
+      r.ticksAfter = Array.from(document.querySelectorAll('#messages .plot-tick')).map(e => e.textContent);
+      r.saved = JSON.parse(localStorage.getItem('labpad.v5')).threads.find(t => t.id === 't12').messages.find(m => m.id === 'm2').sliderPos;
+      return r;
+    `);
+    check('thread 12 is the slider thread', /Drag the trap stiffness/.test(slider.title), slider.title);
+    check('two sliders render, each with its range', slider.sliders === 2 && slider.range.join(' ') === '50..500 \u00b5N/m 10..100 nm', JSON.stringify(slider.range));
+    check('a slider cell shows the value on the handle, not the number typed', slider.exprs[0] === 'k_trap = 200 \u00b5N/m' && slider.exprs[1] === 'x_pull = 40 nm', JSON.stringify(slider.exprs));
+    check('the slider range becomes the input range', slider.min === '50' && slider.max === '500', slider.min + '..' + slider.max);
+    check('the seeded cells read the seeded handle positions', slider.outs.includes('8 pN') && slider.outs.includes('0.7708'), JSON.stringify(slider.outs));
+    check('dragging the slider recomputes the cell below it', slider.afterOuts.includes('16 pN') && slider.afterOuts.includes('1.542'), JSON.stringify(slider.afterOuts));
+    check('the expression line and the label follow the handle', slider.afterExpr === 'k_trap = 400 \u00b5N/m' && slider.afterLabel === '400 \u00b5N/m', slider.afterExpr + ' / ' + slider.afterLabel);
+    check('the chart is redrawn from the moved value', slider.ticksBefore.slice(5).join(' ') === '0 6.667 13.33 20' && slider.ticksAfter.slice(5).join(' ') === '0 13.33 26.67 40', slider.ticksBefore.slice(5).join(' ') + ' -> ' + slider.ticksAfter.slice(5).join(' '));
+    check('the handle position is written to the saved state', Math.abs(slider.saved - 400) < 1e-6, String(slider.saved));
+    shot.slider = await cdp.shot(path.join(OUT, 'slider.png'));
+
+    const sliderDoc = await cdp.evaluate(`
+      document.getElementById('tab-docs').click();
+      await new Promise(z => setTimeout(z, 250));
+      const text = document.querySelector('.doc-body').textContent.replace(/\\s+/g, ' ').trim();
+      document.getElementById('tab-thread').click();
+      await new Promise(z => setTimeout(z, 200));
+      return { text: text };
+    `);
+    check('the document in the thread quotes the moved value', /16 pN/.test(sliderDoc.text) && /1\.542/.test(sliderDoc.text), sliderDoc.text.slice(0, 220));
+
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2300);
+    const sliderKept = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      return {
+        input: document.querySelector('#messages input[data-slider="m2"]').value,
+        label: document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent,
+        out: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent)
+      };
+    `);
+    check('the handle stays where it was left after a reload', sliderKept.input === '400' && sliderKept.label === '400 \u00b5N/m' && sliderKept.out.includes('16 pN'), JSON.stringify(sliderKept));
+
+    const crossSlider = await cdp.evaluate(`
+      const add = async (expr) => {
+        document.getElementById('cell-input').value = expr;
+        document.getElementById('cell-add').click();
+        await new Promise(z => setTimeout(z, 300));
+        const cells = document.querySelectorAll('#messages .cell');
+        const last = cells[cells.length - 1];
+        return (last.querySelector('.cell-out .val') || {}).textContent || '';
+      };
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(z => setTimeout(z, 300));
+      const before = await add('probe_v5 = @t12.F_pull');
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 300));
+      const input = document.querySelector('#messages input[data-slider="m2"]');
+      input.value = 250;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(z => setTimeout(z, 200));
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(z => setTimeout(z, 300));
+      const cells = Array.from(document.querySelectorAll('#messages .cell'));
+      const mine = cells.find(c => /probe_v5/.test(c.textContent));
+      return { before: before, after: mine ? mine.querySelector('.cell-out .val').textContent : 'none' };
+    `);
+    check('a cell in another thread follows the slider', crossSlider.before === '16 pN' && /^10(\.0?\d)? pN$/.test(crossSlider.after), JSON.stringify(crossSlider));
+
+    const sliderBad = await cdp.evaluate(`
+      const add = async (expr) => {
+        document.getElementById('cell-input').value = expr;
+        document.getElementById('cell-add').click();
+        await new Promise(z => setTimeout(z, 300));
+        const cells = document.querySelectorAll('#messages .cell');
+        const last = cells[cells.length - 1];
+        return { err: last.className.indexOf('cell-err') >= 0, text: last.textContent.replace(/\\s+/g, ' ').trim(), sliders: document.querySelectorAll('#messages input[type=range]').length };
+      };
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 300));
+      const backwards = await add('bad_range = 3 nm slider 10..2');
+      const noRange = await add('bad_shape = 3 nm slider 5');
+      return { backwards: backwards, noRange: noRange };
+    `);
+    check('a backwards slider range is refused with the shape to use', sliderBad.backwards.err && /runs low to high/.test(sliderBad.backwards.text), sliderBad.backwards.text.slice(0, 160));
+    check('a slider with no range is refused with the shape to use', sliderBad.noRange.err && /needs a starting number and a range/.test(sliderBad.noRange.text), sliderBad.noRange.text.slice(0, 160));
+    check('a refused slider draws no handle', sliderBad.noRange.sliders === 2, String(sliderBad.noRange.sliders));
+
+    /* --------------------------------------------------- v5: charts move */
+
+    const chart = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      const plot = document.querySelector('#messages .plot');
+      const svg = plot.querySelector('.plot-svg');
+      const rect = svg.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.6;
+      const cy = rect.top + rect.height * 0.5;
+      const r = { ticksBefore: Array.from(plot.querySelectorAll('.plot-tick')).map(e => e.textContent) };
+      svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse' }));
+      await new Promise(z => setTimeout(z, 120));
+      const ro = plot.querySelector('.plot-readout');
+      r.readoutHidden = ro.hasAttribute('hidden');
+      r.readout = ro.querySelector('.plot-readout-text').textContent;
+      r.cross = !!ro.querySelector('.plot-cross');
+      svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, deltaY: -120 }));
+      await new Promise(z => setTimeout(z, 150));
+      r.ticksZoomed = Array.from(document.querySelectorAll('#messages .plot .plot-tick')).map(e => e.textContent);
+      r.viewZoomed = Labpad.plot.view(document.querySelector('#messages .plot')._plot);
+      r.resetShown = !document.querySelector('#messages .plot [data-plot-reset]').hasAttribute('hidden');
+      document.querySelector('#messages .plot').scrollIntoView({ block: 'center' });
+      await new Promise(z => setTimeout(z, 200));
+      const s2 = document.querySelector('#messages .plot .plot-svg');
+      const r2 = s2.getBoundingClientRect();
+      s2.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2.left + r2.width * 0.42, clientY: r2.top + r2.height * 0.45, pointerId: 3, pointerType: 'mouse' }));
+      await new Promise(z => setTimeout(z, 150));
+      r.zoomReadout = document.querySelector('#messages .plot .plot-readout-text').textContent;
+      return r;
+    `);
+    shot.chartZoom = await cdp.shot(path.join(OUT, 'chart-zoom.png'));
+
+    const chart2 = await cdp.evaluate(`
+      const r = {};
+      document.querySelector('#messages .plot [data-plot-zoom="in"]').click();
+      await new Promise(z => setTimeout(z, 120));
+      r.viewButton = Labpad.plot.view(document.querySelector('#messages .plot')._plot);
+      document.querySelector('#messages .plot [data-plot-reset]').click();
+      await new Promise(z => setTimeout(z, 120));
+      r.viewReset = Labpad.plot.view(document.querySelector('#messages .plot')._plot);
+      r.resetHidden = document.querySelector('#messages .plot [data-plot-reset]').hasAttribute('hidden');
+      const s3 = document.querySelector('#messages .plot .plot-svg');
+      const rc = s3.getBoundingClientRect();
+      s3.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: rc.left + rc.width * 0.5, clientY: rc.top + rc.height * 0.5, pointerId: 2, pointerType: 'mouse' }));
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: rc.left + rc.width * 0.3, clientY: rc.top + rc.height * 0.5, pointerId: 2, pointerType: 'mouse' }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: rc.left + rc.width * 0.3, clientY: rc.top + rc.height * 0.5, pointerId: 2, pointerType: 'mouse' }));
+      await new Promise(z => setTimeout(z, 150));
+      r.viewPanned = Labpad.plot.view(document.querySelector('#messages .plot')._plot);
+      return r;
+    `);
+    check('hovering a chart reads the point in its own units', !chart.readoutHidden && chart.cross && /^x = [\d.]+   y = [\d.]+ pN$/.test(chart.readout), chart.readout);
+    check('the wheel zooms the chart around the pointer', chart.ticksZoomed.join(' ') !== chart.ticksBefore.join(' ') && chart.viewZoomed.x1 - chart.viewZoomed.x0 < 100, JSON.stringify(chart.viewZoomed));
+    check('the zoom buttons zoom in and reset puts it back', chart2.viewButton.x1 - chart2.viewButton.x0 < chart.viewZoomed.x1 - chart.viewZoomed.x0 && chart2.viewReset.x0 === 0 && chart2.viewReset.x1 === 100, JSON.stringify([chart2.viewButton, chart2.viewReset]));
+    check('reset is offered only once the chart is zoomed', chart.resetShown && chart2.resetHidden, JSON.stringify([chart.resetShown, chart2.resetHidden]));
+    check('dragging a chart pans it', Math.abs(chart2.viewPanned.x0 - 24) < 3 && Math.abs((chart2.viewPanned.x1 - chart2.viewPanned.x0) - 100) < 1e-6, JSON.stringify(chart2.viewPanned));
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2300);
+    const chartReload = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      return {
+        view: Labpad.plot.view(document.querySelector('#messages .plot')._plot),
+        resetShown: !document.querySelector('#messages .plot [data-plot-reset]').hasAttribute('hidden')
+      };
+    `);
+    check('a zoomed chart is still zoomed after a reload', chartReload.resetShown && Math.abs(chartReload.view.x0 - 24) < 3, JSON.stringify(chartReload.view));
+
+    /* ----------------------------------------------------- v5: the version */
+
+    const version = await cdp.evaluate(`
+      const badge = document.getElementById('version-badge');
+      const r = { badge: badge.textContent, title: badge.title };
+      badge.click();
+      await new Promise(z => setTimeout(z, 250));
+      const overlay = document.getElementById('help-overlay');
+      r.opened = !overlay.hidden;
+      const sec = document.getElementById('help-version');
+      r.section = sec ? sec.parentNode.textContent.replace(/\\s+/g, ' ').trim() : '';
+      r.rows = sec ? sec.parentNode.querySelectorAll('tr').length : 0;
+      r.changelogLink = !!Array.from(document.querySelectorAll('#help-body a')).find(a => /CHANGELOG\\.md/.test(a.getAttribute('href')));
+      document.getElementById('help-close').click();
+      r.api = Labpad.version;
+      return r;
+    `);
+    check('the page shows its own version', version.badge === 'v5.0' && version.api === '5.0', version.badge + ' / ' + version.api);
+    check('the version badge opens the changelog', version.opened && /v5\.0/.test(version.section) && /v4\.0/.test(version.section) && version.rows >= 5, version.section.slice(0, 160));
+    check('the changelog links the file in the repository', version.changelogLink, String(version.changelogLink));
+
     /* ------------------------------------------------- the old saved page moves */
 
     const migrated = await cdp.evaluate(`
@@ -1172,11 +1365,11 @@ class CDP {
         titles: threads.map(t => t.querySelector('.t-title').textContent),
         mine: document.querySelectorAll('#messages .msg').length,
         text: document.body.textContent.indexOf('a message I typed before the update') >= 0,
-        stored: !!localStorage.getItem('labpad.v4'),
+        stored: !!localStorage.getItem('labpad.v5'),
         first: (document.querySelector('#messages .msg-text') || {}).textContent || ''
       };
     `);
-    check('a saved page keeps its own messages and gains the new threads', afterMigrate.threads === 11 && afterMigrate.text && afterMigrate.stored, afterMigrate.threads + ' threads, mine: ' + afterMigrate.mine + ', text: ' + afterMigrate.text + ', stored: ' + afterMigrate.stored + ', first: ' + String(afterMigrate.first).slice(0, 60));
+    check('a saved page keeps its own messages and gains the new threads', afterMigrate.threads === 12 && afterMigrate.text && afterMigrate.stored, afterMigrate.threads + ' threads, mine: ' + afterMigrate.mine + ', text: ' + afterMigrate.text + ', stored: ' + afterMigrate.stored + ', first: ' + String(afterMigrate.first).slice(0, 60));
 
     // screenshots of the new surfaces, taken from the page as it is
     await cdp.evaluate(`
@@ -1263,7 +1456,7 @@ class CDP {
         pins: Array.from(document.querySelectorAll('#messages .pin')).map(e => e.textContent.replace(/\\s+/g, ' ').trim())
       };
     `);
-    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 11, mobile.strip + ', ' + mobile.threads + ' threads');
+    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 12, mobile.strip + ', ' + mobile.threads + ' threads');
     check('phone: no sideways scroll', !mobile.overflow, 'scrollWidth vs vw ' + mobile.vw);
     check('phone: math and cells render', mobile.katex > 0 && mobile.vals.some(v => v.includes('10.38 pN')), mobile.cells + ' cells');
     check('phone: pinned reply visible', mobile.pins.some(p => p.includes('@m9')), mobile.pins.join(' | '));
@@ -1433,6 +1626,41 @@ class CDP {
     check('phone: the fit line and its LaTeX button stay inside the block', phoneFit.line && phoneFit.line.right <= phoneFit.vw && phoneFit.btn && phoneFit.btn.right <= phoneFit.vw, JSON.stringify([phoneFit.line, phoneFit.btn]));
     check('phone: the fit axis ticks read in the column units', phoneFit.ticks.some(t => /^[\d.]+$/.test(t)), phoneFit.ticks.join(' '));
     shot.phoneFit = await cdp.shot(path.join(OUT, 'mobile-fit.png'));
+
+    const phoneSlider = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[11].click();
+      await new Promise(r => setTimeout(r, 350));
+      const cell = document.querySelector('#messages .cell-slider');
+      const input = cell.querySelector('input[type=range]');
+      const row = cell.querySelector('.slider-row');
+      const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height) }; };
+      const before = cell.querySelector('.cell-out .val').textContent;
+      input.value = 300;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 220));
+      const after = cell.querySelector('.cell-out .val').textContent;
+      const svg = document.querySelector('#messages .plot .plot-svg');
+      const rc = svg.getBoundingClientRect();
+      svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: rc.left + rc.width * 0.55, clientY: rc.top + rc.height * 0.5, pointerId: 9, pointerType: 'touch' }));
+      await new Promise(r => setTimeout(r, 150));
+      const ro = document.querySelector('#messages .plot .plot-readout');
+      const out = {
+        row: box(row),
+        input: box(input),
+        vw: window.innerWidth,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        before: before,
+        after: after,
+        touchReadout: ro.hasAttribute('hidden') ? '' : ro.querySelector('.plot-readout-text').textContent
+      };
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch' }));
+      cell.scrollIntoView({ block: 'start' });
+      await new Promise(r => setTimeout(r, 200));
+      return out;
+    `);
+    check('phone: the slider fits the screen and moves under a finger', phoneSlider.row.right <= phoneSlider.vw && !phoneSlider.overflow && phoneSlider.input.height >= 20 && phoneSlider.after !== phoneSlider.before, JSON.stringify(phoneSlider));
+    check('phone: touching a chart reads the point out', /^x = [0-9.]+   y = [0-9.]+ pN$/.test(phoneSlider.touchReadout), phoneSlider.touchReadout);
+    shot.phoneSlider = await cdp.shot(path.join(OUT, 'mobile-slider.png'));
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 

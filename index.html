@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark">&#955;</span><span class="name">Labpad</span><span class="tag">shared computational scratchpad</span></div>
+  <div class="brand"><span class="mark">&#955;</span><span class="name">Labpad</span><button id="version-badge" class="ver" type="button" title="What changed in this version">v5.0</button><span class="tag">shared computational scratchpad</span></div>
   <div class="topbar-right">
     <span class="pill">static demo &middot; no accounts</span>
     <button id="help-open" class="ghost" type="button">Help</button>
@@ -24,7 +24,7 @@
       <button id="new-thread" class="ghost small" type="button">+ New</button>
     </div>
     <ul id="thread-list" class="thread-list"></ul>
-    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread. The message box works things out too: a line that starts with <code>=</code> is a calculation, and <code>/plot sin(x) x 0..6.28</code> can sit inside a sentence.</p>
+    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread. The message box works things out too: a line that starts with <code>=</code> is a calculation, and <code>/plot sin(x) x 0..6.28</code> can sit inside a sentence. A cell written <code>step = 8 nm slider 6..10 nm</code> gets a slider, and dragging it moves everything that uses the name.</p>
   </aside>
 
   <main class="main">

@@ -253,6 +253,56 @@ same cell, and either can be used below it.
 | `@m9` | that exact cell, even if the name it defines is redefined further down |
 | `@t1.m9` | that exact cell in thread t1 |
 | `@t1.F_ceiling` | thread t1's current definition of that name |
+| `step = 8 nm slider 6..10 nm` | the same value, with a slider on it: 8 nm is where the handle starts, 6..10 nm is what it runs over |
+
+### Sliders
+
+A slider is a value you set by dragging instead of by typing. The number before
+`slider` is where the handle starts; the range after it is what the handle runs
+over, in the unit written there (or in the unit of the starting value when the
+range has none).
+
+```
+k_trap = 200 uN/m slider 50..500 uN/m
+x_pull = 40 nm slider 10..100 nm
+F_pull = k_trap * x_pull
+```
+
+Dragging either handle recomputes `F_pull`, every cell below it, every chart
+drawn from the name, every document that quotes it, and any other thread that
+references it, while you drag. The handle position is part of the saved state, so
+a reload comes back to where you left it. The label shows the same number the
+cell evaluates: positions snap to a step of 1, 2, 2.5 or 5 times a power of ten,
+chosen from the width of the range.
+
+Two rules the parser enforces, because a slider that silently does nothing is
+worse than an error:
+
+- the range runs low to high (`slider 10..2` is refused, and the message shows
+  the shape to use);
+- the range needs a starting number and two ends (`slider 5` is refused the same
+  way).
+
+A slider is a *value*, not a control on a formula: the handle replaces the
+number, so `F = k * x slider 1..10` would mean "F is 1..10", not "k is". Write the
+slider on the name you want to move.
+
+### Charts
+
+Every posted chart, and the chart in the preview, can be moved:
+
+| you do | what happens |
+| --- | --- |
+| wheel over the chart | zooms around the pointer |
+| `+` / `-` in the chart's corner | zooms around the middle |
+| drag the chart sideways | pans it |
+| hover, or touch and hold | a crosshair and a dot, with `x = ... y = ...` in the chart's own units |
+| `reset` | back to the range the chart was posted with |
+
+A zoomed or panned chart keeps its window in the saved state, so a reload does
+not lose the part you were looking at. A chart drawn from a slider is redrawn
+from the moved value; a chart that has nothing to do with a slider keeps the
+samples it was posted with, as before.
 
 A reply to a cell pins the value it was about (`pinned to @m9 10.38 pN`) and
 shows both values if the cell later changes. Each thread has a Documents tab:
@@ -293,5 +343,10 @@ notes that can quote cells with `@m9`, and the quotes stay live.
   weight.
 - `solve()` handles one equation in one variable, and reports real roots. A
   complex pair is reported only when the equation is a quadratic.
+- A slider drives one named value. Two sliders cannot share a name, and a slider
+  cannot drive an expression: the handle replaces the number, not the formula.
+- A chart zooms and pans, but it is still one curve on linear axes: no log
+  scale, no second series, no legend, and the LaTeX export keeps the range the
+  chart was posted with rather than the zoomed window.
 - LaTeX export writes the formula, not the whole document: no preamble, no
   `\documentclass`.

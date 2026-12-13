@@ -2,7 +2,9 @@
 
 A shared computational scratchpad for physics labs: a message box that evaluates, plots, converts, differentiates, integrates, summarises a pasted column of numbers and draws a matrix, a compute cell that refuses to hand you a number with the wrong units, threads that carry LaTeX, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
 
-Static single page. No backend, no accounts, no build step.
+Static single page. No backend, no accounts, no build step. This is **v5.0**;
+the version sits next to the name in the top left, `CHANGELOG.md` has a line per
+release, and every release is tagged in git.
 
 Live: <https://twouponedownquark-alt.github.io/labpad/>
 
@@ -10,6 +12,9 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 
 ## What works
 
+- **A value can be driven by a slider.** `k_trap = 200 uN/m slider 50..500 uN/m` gives that cell a handle. Dragging it recomputes every cell, chart, document and cross-thread reference that uses the name, while you drag, with no reload, and the handle is still where you left it after a reload.
+- **Charts zoom, pan and read out.** Wheel or the `-` and `+` buttons to zoom, drag to pan, hover or touch to read a point as `x = ... y = ...` in the chart's own units, `reset` to go back. A zoomed chart stays zoomed.
+- **The app shows its own version**, and clicking it lists what changed in each release.
 - **The message box does the work.** Start a message with `=` and it is evaluated with units before you post it. `/plot <expr> x <a>..<b>` draws a chart inline. `->` puts the answer in the unit you asked for. No cell, no second app.
 - **Constants are built in.** `kB`, `hbar`, `h_planck`, `e`, `me`, `mp`, `mn`, `c`, `NA`, `R`, `G`, `eps0`, `mu0`, `sigma_SB`, `alpha`, `a0`, `muB`, `Ry`, `F_faraday`, as SI quantities, so they carry their units through the arithmetic.
 - **Calculus in the box.** `diff(<expr>, x)` returns the derivative exactly, as a formula; `diff(<expr>, x, <value>)` gives the slope at a point; `int(<expr>, x, <a>, <b>)` is a definite integral and `int(<expr>, x)` an antiderivative when one exists. Units carry through both.
@@ -110,6 +115,47 @@ Rules worth knowing:
 
 ![The message box on a phone](mobile-chatbox.png)
 
+## A value on a slider
+
+A slider is written into the value, not bolted onto a widget:
+
+| cell | what it means |
+| --- | --- |
+| `k_trap = 200 uN/m slider 50..500 uN/m` | the name is `k_trap`, 200 uN/m is where the handle starts, 50..500 uN/m is what it runs over |
+| `x_pull = 40 nm slider 10..100 nm` | the same, in nanometres |
+| `F_pull = k_trap * x_pull` | an ordinary cell; it follows both handles |
+
+The thread **Drag the trap stiffness and watch everything follow** is the
+ten-second version: two handles, a force, a ratio against the stall force from
+the kinesin thread, a chart drawn from the stiffness, and a document that quotes
+all of it. Drag either handle and the cells, the chart, the caption and the other
+thread move with it.
+
+![Two sliders, and the cells that read them](slider.png)
+
+The handle's position is one number in the saved state, and the expression the
+cell evaluates is rebuilt from it, so the label, the value and the chart cannot
+drift apart. Positions snap to a step of 1, 2, 2.5 or 5 times a power of ten
+chosen from the width of the range, which is why `400` is a position you can hit
+on a 50..500 slider. A backwards range (`slider 10..2`) and a range with no ends
+(`slider 5`) are refused by name rather than drawn as a handle that does nothing.
+
+## Charts you can move
+
+Every posted chart, and the chart in the preview, zooms around the pointer with
+the wheel, zooms around the middle with `-` and `+`, pans when dragged, and
+reads a point out on hover or touch. `reset` puts the window back, and the window
+is saved with the thread.
+
+![A zoomed chart, with a point read out in its own units](chart-zoom.png)
+
+The readout is computed from the same samples through the same geometry the
+drawing used, so the number under the pointer is the number on the curve. Zooming
+changes the window, not the data: a posted chart still keeps the samples it was
+posted with, and is only re-sampled when a slider it depends on moves.
+
+![A slider and its cells on a phone](mobile-slider.png)
+
 ## The unit engine (`units.js`)
 
 About 500 lines, no dependencies. A quantity is a number in SI base units plus a dimension vector over kg, m, s, A, K, mol, cd.
@@ -172,11 +218,13 @@ app.js         threads, messages, cells, references, documents, composer, palett
 units.js       the unit-aware expression evaluator
 mathx.js       matrices, calculus and data summaries, on top of units.js
 check.js       headless-Chrome test harness (also writes the screenshots)
+CHANGELOG.md   one line per release; each release is tagged in git
 docs/chatbox.md  the reference: every command, with examples
 docs/design.md   why it is built this way
 screenshot.png, docs.png, cross-thread.png, units-error.png, mobile.png,
 composer.png, mobile-chatbox.png, matrix.png, data.png, palette.png,
-help.png, mobile-palette.png, mobile-help.png
+help.png, mobile-palette.png, mobile-help.png,
+slider.png, chart-zoom.png, mobile-slider.png
 ```
 
 ## Run it
@@ -185,7 +233,12 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 165 things, then writes the screenshots:
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 236 things, then writes the screenshots:
+
+- the sliders: two handles render with their ranges, a handle shows the value it holds rather than the number typed, dragging recomputes the cell below it, the label and the expression line agree with the value, the chart is redrawn from the moved value, the document and a cell in another thread follow, the position survives a reload, and a backwards range and a range with no ends are each refused with the shape to use;
+- the charts: hovering reads a point in the chart's own units, the wheel zooms around the pointer, `+` zooms further and `reset` restores the posted range, reset is offered only once the chart is zoomed, dragging pans it, and a zoomed chart is still zoomed after a reload;
+- the version: the page shows `v5.0`, the badge opens a changelog with a line per release, and it links `CHANGELOG.md`;
+- at a phone viewport: the slider fits the screen and moves under a finger, and touching a chart reads the point out;
 
 - thread, message and cell counts, KaTeX nodes present, no raw-TeX fallbacks;
 - every number in the table above, including the reference rows;
@@ -222,7 +275,8 @@ Point it at the deployed site instead of the local file with `LABPAD_URL=https:/
 - **Replies are one level deep**, not arbitrary trees.
 - **No dependency graph.** A thread recomputes top to bottom, so a cell can only use names defined above it, and every edit re-runs the thread. Cross-thread references are resolved on demand and cached, with a cycle guard rather than a topological sort.
 - **Not a computer algebra system.** No symbolic manipulation, no uncertainty propagation, no solving, no unit-conversion UI.
-- **The chart is a chart, not a plotting tool.** One curve, linear axes, the variable `x`, plain-number ranges. No log scale, no two expressions on one chart, no legend, no exporting the figure, no range with units (`x 0..10 nm` is not accepted; write `x 0..10` and put the nanometres in the expression).
+- **A slider drives one named value**, not a formula and not a whole document: the handle replaces the number, so put it on the name you want to move.
+- **The chart is a chart, not a plotting tool.** It zooms, pans and reads out, but it is still one curve on linear axes: the variable `x`, plain-number ranges. No log scale, no two expressions on one chart, no legend, no exporting the figure, no range with units (`x 0..10 nm` is not accepted; write `x 0..10` and put the nanometres in the expression).
 - **The demo data is placeholder.** Priya and Arjun are not real people; the physics is textbook (ΔG_ATP ≈ 50 kJ/mol, 8 nm step, D ≈ 10 µm²/s) and the numbers are sanity checks, not measurements.
 
 ## If it is worth taking further
