@@ -96,7 +96,7 @@ button.primary:hover { background: #2a54b8; }
 .thread-list .t-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .sidebar-note { color: var(--muted); font-size: 12px; padding: 14px 6px 0; border-top: 1px solid var(--line); margin-top: 14px; }
 
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .thread-head { padding: 18px 28px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .thread-head h1 {
   font-size: 19px;
@@ -251,6 +251,8 @@ button.primary:hover { background: #2a54b8; }
   .messages { padding: 12px 14px 6px; }
   .composer { padding: 8px 14px 12px; }
   .cell-row { flex-wrap: wrap; }
+  .cell-preview { padding-left: 4px; min-height: 0; }
+  .cell-preview .hint { display: none; }
   #cell-input { min-width: 0; }
   .composer-msg { align-items: stretch; }
 }
