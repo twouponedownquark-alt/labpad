@@ -66,6 +66,45 @@ The keys on the phone and the list behind **Help** come from the same table in
 `app.js`, and `docs/chatbox.md` is written to match. A command that is not in the
 table is not offered, which is the only reliable way to keep a reference honest.
 
+## An error is part of the number
+
+A measured value is not a float. Once you accept that, the place to put the error
+is inside the quantity, next to the SI value, and every operator has one more
+line: propagate it. The alternative, a separate propagation step, is exactly the
+step people skip, and it is the reason a physicist opens Python for an
+afternoon's arithmetic.
+
+Two decisions follow from it. First, a number written `1.234(5)` is a value with
+an error, but only when the number has a decimal point, so `2(3+1)` stays a
+product. Second, anything the box cannot propagate honestly (an exponent that
+carries an error, a correlation it cannot know about) is refused with the reason,
+not approximated silently.
+
+## A fit reports what it does not know
+
+A parameter without an uncertainty is a number pretending to be a measurement, so
+the covariance matrix is not optional here. When the rows cannot support it (as
+many parameters as points, or parameters that cannot be separated), the block
+says so. A fit that quietly prints `±0.000` would be worse than one that prints
+nothing.
+
+## An approximation says it is one
+
+`solve()` returns the route with the answer: the formula for a line or a
+parabola, a bisected sign change for everything else. The exact route is only
+taken after the shape has been checked at two scales and its roots agree with the
+crossings a numerical scan found, because a smooth curve can look quadratic over
+a narrow window and the box must not hand it a formula. A numerical root is never
+presented as an exact one, and a pole is not a root.
+
+## LaTeX is a way out, not a second format
+
+The export is generated from the same tokens the evaluator reads, so the formula
+that leaves is the formula that ran. A chart leaves as a pgfplots axis with the
+expression, the range and the axis unit; a column leaves as a table with the fit
+under it. The point is not that the box can print LaTeX, it is that a number
+argued over in the thread reaches the paper without being retyped.
+
 ## What was left out on purpose
 
 - Storing a matrix in a cell name. The name environment holds scalars with units;

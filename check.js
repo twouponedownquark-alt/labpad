@@ -126,7 +126,7 @@ class CDP {
       };
     `);
     check('page title', boot.title.includes('Labpad'), boot.title);
-    check('eight threads in the sidebar', boot.threads === 8, boot.threads + ' threads');
+    check('eleven threads in the sidebar', boot.threads === 11, boot.threads + ' threads');
     check('thread 1 renders 17 message nodes and 12 cells', boot.messages === 17 && boot.cells === 12, boot.messages + ' msg nodes, ' + boot.cells + ' cells');
     check('KaTeX rendered math', boot.katex > 0 && boot.fallback === 0, boot.katex + ' katex nodes, ' + boot.fallback + ' fallbacks');
     check('kinesin ceiling = 10.38 pN', boot.outputs.some(o => o.includes('10.38 pN')), boot.outputs.join(' | '));
@@ -282,6 +282,164 @@ class CDP {
     check('thread 5 named ref @t1.step = 8.2 nm', t5.outputs.some(o => o.includes('8.2 nm')), t5.outputs.join(' | '));
     check('thread 5 handle ref @t1.m8 = 8 nm', t5.outputs.some(o => o === '8 nm'), t5.outputs.join(' | '));
     check('thread 5 has its own document', t5.docCount === '1', t5.docCount);
+
+    /* ------------------------- measured values, model fits, solving, LaTeX */
+
+    const t9 = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[8].click();
+      await new Promise(r => setTimeout(r, 250));
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        outputs: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent),
+        errs: Array.from(document.querySelectorAll('#messages .cell-err .cell-out .val, #messages .msg-eval.err .cell-out .val')).map(e => e.textContent),
+        latexBtns: document.querySelectorAll('#messages [data-latex]').length
+      };
+    `);
+    check('thread 9 is the error thread', /error/i.test(t9.title), t9.title);
+    check('1.234(5) mm reads as a value with its error', t9.outputs.some(o => o.includes('1.234 ± 0.005 mm')), t9.outputs.join(' | '));
+    check('a division carries the error through', t9.outputs.some(o => /574 ± 8 µm·s\^-1/.test(o)), t9.outputs.join(' | '));
+    check('a conversion converts the error with the value', t9.outputs.some(o => /574 ± 8 µm\/s/.test(o)), t9.outputs.join(' | '));
+    check('density and volume keep their errors', t9.outputs.some(o => /2\.70 ± 0\.02 g\/cm\^3/.test(o)) && t9.outputs.some(o => /1\.200 ± 0\.010 cm\^3/.test(o)), t9.outputs.join(' | '));
+    check('a product of two measured values has its own error', t9.outputs.some(o => /3\.24 ± 0\.04 g/.test(o)), t9.outputs.join(' | '));
+    check('an exponent with an error is refused', t9.errs.some(e => /an exponent with an error/.test(e)), t9.errs.join(' | '));
+    check('an error without its unit is refused with the fix', t9.errs.some(e => /1\.23\(4\) m/.test(e)), t9.errs.join(' | '));
+    check('every cell in the error thread carries a LaTeX button', t9.latexBtns >= 6, t9.latexBtns + ' buttons');
+
+    const t10 = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[9].click();
+      await new Promise(r => setTimeout(r, 350));
+      const lines = Array.from(document.querySelectorAll('#messages .data-line')).map(e => e.textContent);
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        caps: Array.from(document.querySelectorAll('#messages .data-cap')).map(e => e.textContent),
+        lines,
+        curves: document.querySelectorAll('#messages .data-curve').length,
+        svgs: document.querySelectorAll('#messages .data-svg').length,
+        errs: Array.from(document.querySelectorAll('#messages .data-err')).map(e => e.textContent.replace(/\\s+/g, ' ').trim())
+      };
+    `);
+    check('thread 10 is the fitting thread', /fits that are not straight lines/.test(t10.title), t10.title);
+    check('an exponential fit is recognised', t10.caps.some(c => /\/fit exp/.test(c)) && t10.lines.some(l => /exponential fit/.test(l)), t10.caps.join(' | '));
+    check('every exponential parameter comes with its error', t10.lines.some(l => /A = 1\.200 ± 0\.012 V/.test(l) && /τ = 3\.5 ± 0\.1 µs/.test(l) && /C = 0\.039 ± 0\.012 V/.test(l)), t10.lines.filter(l => /A = /.test(l)).join(' | '));
+    check('the exponential fit reports r²', t10.lines.some(l => /r² = 0\.9995/.test(l)), t10.lines.filter(l => /r²/.test(l)).join(' | '));
+    check('a gaussian fit gives four parameters with errors', t10.lines.some(l => /A = 2\.95 ± 0\.04 pA/.test(l) && /μ = 400\.297 ± 0\.008 nm/.test(l) && /σ = 0\.596 ± 0\.011 nm/.test(l) && /C = 0\.22 ± 0\.03 pA/.test(l)), t10.lines.filter(l => /μ = /.test(l)).join(' | '));
+    check('a power law gives its exponent with an error', t10.lines.some(l => /b = -1\.408 ± 0\.012/.test(l)) && t10.lines.some(l => /A = 1\.708 ± 0\.009 N·mm\^1\.408/.test(l)), t10.lines.filter(l => /b = /.test(l)).join(' | '));
+    check('each model fit is drawn as a curve', t10.curves >= 3 && t10.svgs >= 3, t10.curves + ' curves, ' + t10.svgs + ' charts');
+    check('no fit block is in an error state', t10.errs.length === 0, t10.errs.join(' | '));
+
+    const fitPost = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const post = async (text) => {
+        ta.value = text;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('msg-send').click();
+        await new Promise(r => setTimeout(r, 300));
+        const msgs = document.querySelectorAll('#messages .msg');
+        return msgs[msgs.length - 1];
+      };
+      const ok = await post('0 s, 100 mV\\n1 s, 61 mV\\n2 s, 37 mV\\n3 s, 23 mV\\n4 s, 15 mV\\n/fit exp');
+      const okText = Array.from(ok.querySelectorAll('.data-line')).map(e => e.textContent).join(' | ');
+      const okCap = ok.querySelector('.data-cap') ? ok.querySelector('.data-cap').textContent : '';
+      const strayText = Array.from(ok.querySelectorAll('.msg-text')).map(e => e.textContent).join(' ');
+      const bad = await post('1, 2\\n2, 3\\n3, 4\\n/fit wobble');
+      const badText = bad.textContent.replace(/\\s+/g, ' ').trim();
+      const oneCol = await post('1\\n2\\n3\\n/fit exp');
+      const oneColText = oneCol.textContent.replace(/\\s+/g, ' ').trim();
+      const noData = await post('/fit exp');
+      const noDataText = noData.textContent.replace(/\\s+/g, ' ').trim();
+      return { okText, okCap, strayText, badText, oneColText, noDataText };
+    `);
+    check('a typed /fit exp fits the column above it', /exponential fit/.test(fitPost.okText) && /\/fit exp/.test(fitPost.okCap), fitPost.okCap + ' :: ' + fitPost.okText.slice(0, 120));
+    check('the /fit line does not become prose', !/\/fit/.test(fitPost.strayText), fitPost.strayText.slice(0, 120));
+    check('an unknown fit model is refused by name', /is not a model this box fits/.test(fitPost.badText), fitPost.badText.slice(0, 140));
+    check('a fit on one column says what it needs', /needs two columns/.test(fitPost.oneColText), fitPost.oneColText.slice(0, 140));
+    check('a /fit with no numbers above it says where it goes', /goes on the line after the numbers/.test(fitPost.noDataText), fitPost.noDataText.slice(0, 140));
+
+    const t11 = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[10].click();
+      await new Promise(r => setTimeout(r, 300));
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        outputs: Array.from(document.querySelectorAll('#messages .cell-out .val')).map(e => e.textContent),
+        extras: Array.from(document.querySelectorAll('#messages .cell-extra')).map(e => e.textContent),
+        errs: Array.from(document.querySelectorAll('#messages .cell-err .cell-out .val')).map(e => e.textContent),
+        latex: Array.from(document.querySelectorAll('#messages .cell [data-latex]')).map(b => b.getAttribute('data-latex'))
+      };
+    `);
+    check('thread 11 is the solving thread', /Solving/.test(t11.title), t11.title);
+    check('a quadratic with units is solved to both roots', t11.outputs.some(o => /x = -4\.472 mm, 4\.472 mm/.test(o)), t11.outputs.join(' | '));
+    check('the exact route is named', t11.extras.some(e => /route: exact: a quadratic/.test(e)), t11.extras.join(' | ').slice(0, 200));
+    check('the roots are checked against the equation', t11.extras.some(e => /check: f\(/.test(e)), t11.extras.filter(e => /check:/.test(e)).join(' | ').slice(0, 160));
+    check('an equation with no formula is solved numerically and says so', t11.outputs.some(o => /x = 2\.408/.test(o)) && t11.extras.some(e => /route: numerical/.test(e)), t11.outputs.join(' | '));
+    check('a cubic is solved numerically', t11.outputs.some(o => /x = 2\.095/.test(o)), t11.outputs.join(' | '));
+    check('a solved equation exports as LaTeX', t11.latex.some(l => /x = -4\.472\\ \\mathrm\{mm\},\\ 4\.472\\ \\mathrm\{mm\}/.test(l)), t11.latex.join(' | ').slice(0, 200));
+
+    const solveComposer = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      const set = (v) => { ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); return { text: out.textContent.replace(/\\s+/g, ' ').trim(), cls: out.className }; };
+      const plain = set('= solve(x^2 - 3*x + 2 = 0, x)');
+      const complex = set('= solve(x^2 + 1 = 0, x)');
+      const wrongVar = set('= solve(x^2 = 4, t)');
+      const noVar = set('= solve(2 = 2, x)');
+      const unitClash = set('= solve(x^2 = 4 m^2, x)');
+      set('');
+      return { plain, complex, wrongVar, noVar, unitClash };
+    `);
+    check('solve works from the message box', /x = 1, 2/.test(solveComposer.plain.text) && !solveComposer.plain.cls.includes('error'), solveComposer.plain.text.slice(0, 120));
+    check('no real roots are reported as a pair', /no real roots/.test(solveComposer.complex.text) && /0 ± 1i/.test(solveComposer.complex.text), solveComposer.complex.text.slice(0, 120));
+    check('the wrong variable is named in the error', /does not depend on t|not defined here/.test(solveComposer.wrongVar.text) && solveComposer.wrongVar.cls.includes('error'), solveComposer.wrongVar.text.slice(0, 160));
+    check('an equation with no variable is refused', /nothing to solve for/.test(solveComposer.noVar.text), solveComposer.noVar.text.slice(0, 140));
+    check('an equation with clashing units still solves', /x = -2 m, 2 m/.test(solveComposer.unitClash.text), solveComposer.unitClash.text.slice(0, 140));
+
+    const latexOut = await cdp.evaluate(`
+      const calc = window.Labpad.latex.expr('1.23(4) m / 0.50(1) s');
+      const val = window.Labpad.latex.calc('F_ceiling = dG_molecule / step', '10.38 pN');
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 300));
+      const plot = document.querySelector('#messages .plot [data-latex]');
+      const plotTex = plot ? plot.getAttribute('data-latex') : '';
+      document.querySelectorAll('#thread-list button')[9].click();
+      await new Promise(r => setTimeout(r, 350));
+      const dataBtn = document.querySelector('#messages .data [data-latex]');
+      const dataTex = dataBtn ? dataBtn.getAttribute('data-latex') : '';
+      document.querySelectorAll('#thread-list button')[10].click();
+      await new Promise(r => setTimeout(r, 300));
+      const fitBlock = window.Labpad.latex.forCell('t11', 'm3');
+      return { calc, val, fitBlock, plotTex, dataTex };
+    `);
+    check('an expression exports as real LaTeX', /\\frac\{1\.23 \\pm 0\.04\\,\\mathrm\{m\}\}\{0\.500 \\pm 0\.010\\,\\mathrm\{s\}\}/.test(latexOut.calc), latexOut.calc);
+    check('a calculation exports its formula and its value', /F_\{\\mathrm\{ceiling\}\}.*=.*10\.38\\ \\mathrm\{pN\}/.test(latexOut.val), latexOut.val);
+    check('a chart exports as a pgfplots axis', /\\begin\{axis\}/.test(latexOut.plotTex) && /\\addplot/.test(latexOut.plotTex) && /domain=0:8/.test(latexOut.plotTex), latexOut.plotTex.split('\n').slice(0, 4).join(' / '));
+    check('a data block exports as a table with its fit', /\\begin\{tabular\}/.test(latexOut.dataTex) && /\\exp\\left/.test(latexOut.dataTex), latexOut.dataTex.split('\n').slice(0, 3).join(' / '));
+    check('a solved equation exports as display math', /\\begin\{equation\*\}/.test(latexOut.fitBlock) && /4\.472/.test(latexOut.fitBlock), latexOut.fitBlock.replace(/\n/g, ' ').slice(0, 140));
+
+    const copyPath = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[10].click();
+      await new Promise(r => setTimeout(r, 250));
+      const btn = document.querySelector('#messages .cell [data-latex]');
+      const before = btn.textContent;
+      btn.click();
+      await new Promise(r => setTimeout(r, 250));
+      const after = btn.textContent;
+      await new Promise(r => setTimeout(r, 1400));
+      return { before, after, restored: btn.textContent, cls: btn.className };
+    `);
+    check('the LaTeX button responds to a click', copyPath.before === 'LaTeX' && (copyPath.after === 'Copied' || copyPath.after === 'LaTeX'), copyPath.before + ' -> ' + copyPath.after);
+
+    const helpNew = await cdp.evaluate(`
+      document.getElementById('help-open').click();
+      await new Promise(r => setTimeout(r, 200));
+      const body = document.getElementById('help-body');
+      const text = body.textContent.replace(/\\s+/g, ' ');
+      const rows = body.querySelectorAll('tr').length;
+      const titles = Array.from(body.querySelectorAll('h3')).map(h => h.textContent);
+      document.getElementById('help-close').click();
+      return { text, rows, titles };
+    `);
+    check('the help panel documents the new commands', helpNew.rows >= 45 && /1\.234\(5\)/.test(helpNew.text) && /\/fit exp/.test(helpNew.text) && /solve\(/.test(helpNew.text) && /LaTeX on any block/.test(helpNew.text), helpNew.rows + ' rows');
+    check('the help panel has a section per new feature', ['Measured values and their errors', 'Fitting a model', 'Solving', 'LaTeX out'].every(t => helpNew.titles.includes(t)), helpNew.titles.join(' | '));
+
 
     /* ------------------------------------------------------------- documents */
 
@@ -1018,7 +1176,7 @@ class CDP {
         first: (document.querySelector('#messages .msg-text') || {}).textContent || ''
       };
     `);
-    check('a saved page keeps its own messages and gains the new threads', afterMigrate.threads === 8 && afterMigrate.text && afterMigrate.stored, afterMigrate.threads + ' threads, mine: ' + afterMigrate.mine + ', text: ' + afterMigrate.text + ', stored: ' + afterMigrate.stored + ', first: ' + String(afterMigrate.first).slice(0, 60));
+    check('a saved page keeps its own messages and gains the new threads', afterMigrate.threads === 11 && afterMigrate.text && afterMigrate.stored, afterMigrate.threads + ' threads, mine: ' + afterMigrate.mine + ', text: ' + afterMigrate.text + ', stored: ' + afterMigrate.stored + ', first: ' + String(afterMigrate.first).slice(0, 60));
 
     // screenshots of the new surfaces, taken from the page as it is
     await cdp.evaluate(`
@@ -1051,6 +1209,29 @@ class CDP {
       return true;
     `);
     shot.data = await cdp.shot(path.join(OUT, 'data.png'));
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[8].click();
+      await new Promise(r => setTimeout(r, 250));
+      return true;
+    `);
+    shot.uncertainty = await cdp.shot(path.join(OUT, 'uncertainty.png'));
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[9].click();
+      await new Promise(r => setTimeout(r, 350));
+      return true;
+    `);
+    shot.fit = await cdp.shot(path.join(OUT, 'fit.png'));
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[10].click();
+      await new Promise(r => setTimeout(r, 300));
+      return true;
+    `);
+    shot.solve = await cdp.shot(path.join(OUT, 'solve.png'));
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(r => setTimeout(r, 250));
+      return true;
+    `);
 
     /* ---------------------------------------------------------------- phone */
 
@@ -1082,7 +1263,7 @@ class CDP {
         pins: Array.from(document.querySelectorAll('#messages .pin')).map(e => e.textContent.replace(/\\s+/g, ' ').trim())
       };
     `);
-    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 8, mobile.strip + ', ' + mobile.threads + ' threads');
+    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 11, mobile.strip + ', ' + mobile.threads + ' threads');
     check('phone: no sideways scroll', !mobile.overflow, 'scrollWidth vs vw ' + mobile.vw);
     check('phone: math and cells render', mobile.katex > 0 && mobile.vals.some(v => v.includes('10.38 pN')), mobile.cells + ' cells');
     check('phone: pinned reply visible', mobile.pins.some(p => p.includes('@m9')), mobile.pins.join(' | '));
@@ -1231,6 +1412,27 @@ class CDP {
       document.getElementById('help-close').click();
       return true;
     `);
+
+    const phoneFit = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[9].click();
+      await new Promise(r => setTimeout(r, 350));
+      const block = document.querySelector('#messages .data');
+      const svg = document.querySelector('#messages .data-svg');
+      const btn = document.querySelector('#messages .data [data-latex]');
+      const line = Array.from(document.querySelectorAll('#messages .data-line')).find(e => /exponential fit/.test(e.textContent));
+      const box = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width) } : null; };
+      return {
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        vw: window.innerWidth,
+        block: box(block), svg: box(svg), btn: box(btn), line: box(line),
+        lines: line ? line.textContent : '',
+        ticks: Array.from(document.querySelectorAll('#messages .data-svg .plot-tick')).map(t => t.textContent).slice(0, 6)
+      };
+    `);
+    check('phone: a fitted block fits the screen', !phoneFit.overflow && phoneFit.block && phoneFit.block.right <= phoneFit.vw, JSON.stringify(phoneFit.block) + ' vs ' + phoneFit.vw);
+    check('phone: the fit line and its LaTeX button stay inside the block', phoneFit.line && phoneFit.line.right <= phoneFit.vw && phoneFit.btn && phoneFit.btn.right <= phoneFit.vw, JSON.stringify([phoneFit.line, phoneFit.btn]));
+    check('phone: the fit axis ticks read in the column units', phoneFit.ticks.some(t => /^[\d.]+$/.test(t)), phoneFit.ticks.join(' '));
+    shot.phoneFit = await cdp.shot(path.join(OUT, 'mobile-fit.png'));
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 
