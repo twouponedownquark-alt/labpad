@@ -410,7 +410,7 @@ class CDP {
       set('');
       return { idle: idle.text, kT, conv, bad, unknown, plain: plain.text, plainCls: plain.cls };
     `);
-    check('composer hint names the syntax', /evaluate/.test(composerPreview.idle) && /plot/.test(composerPreview.idle), composerPreview.idle.slice(0, 90));
+    check('composer hint names the syntax', /work something out/.test(composerPreview.idle) && /plot/.test(composerPreview.idle) && /sentence/.test(composerPreview.idle), composerPreview.idle.slice(0, 90));
     check('composer evaluates kB*310 K live', /4\.28e-21 J/.test(composerPreview.kT.text) && !composerPreview.kT.cls.includes('error'), composerPreview.kT.text);
     check('composer converts 5 eV -> J live', /8\.01\de-19 J/.test(composerPreview.conv.text), composerPreview.conv.text);
     check('composer refuses a conversion with the wrong dimensions', composerPreview.bad.cls.includes('error') && /cannot convert/.test(composerPreview.bad.text), composerPreview.bad.text);
@@ -537,7 +537,8 @@ class CDP {
       const blocks = Array.from(document.querySelectorAll('#messages .plot'));
       const chart = blocks[0];
       const st = window.Labpad.getState().threads[5];
-      const msg = st.messages.find(m => m.plot);
+      const plotMsg = st.messages.find(m => m.plot || (m.parts || []).some(p => p.type === 'plot'));
+      const plotPart = plotMsg ? (plotMsg.plot || (plotMsg.parts || []).find(p => p.type === 'plot')) : null;
       const honest = st.messages.filter(m => m.eval && m.eval.ok).map(m => {
         const now = window.Labpad.composer.evaluate(m.eval.expr);
         return { expr: m.eval.expr, stored: m.eval.text, now: now.ok ? now.text : 'ERR ' + now.error };
@@ -547,7 +548,7 @@ class CDP {
         blocks: blocks.length,
         unit: chart && chart.querySelector('.plot-unit') ? chart.querySelector('.plot-unit').textContent : '',
         cap: chart ? chart.querySelector('.plot-cap').textContent.replace(/\\s+/g, ' ').trim() : '',
-        y0: msg && msg.plot && msg.plot.samples ? msg.plot.samples[0][1] : null,
+        y0: plotPart && plotPart.samples ? plotPart.samples[0][1] : null,
         evals: Array.from(document.querySelectorAll('#messages .msg-eval')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
         honest
       };
@@ -558,6 +559,85 @@ class CDP {
     check('seeded thread shows evaluated posts', seededBox.evals.some(e => /4\.28e-21 J/.test(e)) && seededBox.evals.some(e => /8\.011e-19 J/.test(e)), seededBox.evals.join(' | '));
     check('seeded thread shows the refused conversion', seededBox.evals.some(e => /cannot convert J to "m"/.test(e)), seededBox.evals.join(' | '));
     check('seeded posts agree with a fresh evaluation', seededBox.honest.length >= 2 && seededBox.honest.every(r => r.stored === r.now), JSON.stringify(seededBox.honest));
+
+    /* ---------------------------------------- a plot inside a sentence */
+
+    const sentencePlot = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(r => setTimeout(r, 200));
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      ta.value = '/plot cos(x) x 0..6.28 this graph is the what we want';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      const preview = {
+        svg: !!out.querySelector('svg'),
+        points: out.querySelector('.plot-curve') ? (out.querySelector('.plot-curve').getAttribute('d').match(/[ML]/g) || []).length : 0,
+        text: out.textContent.replace(/\\s+/g, ' ').trim(),
+        cls: out.className
+      };
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 350));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const st = window.Labpad.getState().threads[0];
+      const posted = st.messages[st.messages.length - 1];
+      const plotPart = (posted.parts || []).find(p => p.type === 'plot');
+      const pts = plotPart && plotPart.samples ? plotPart.samples : [];
+      const at = (xv) => { let best = null; pts.forEach(p => { if (p[1] !== null && (best === null || Math.abs(p[0] - xv) < Math.abs(best[0] - xv))) best = p; }); return best ? best[1] : null; };
+      return {
+        preview,
+        parts: (posted.parts || []).map(p => p.type),
+        chart: !!last.querySelector('.plot svg'),
+        texts: Array.from(last.querySelectorAll('.msg-text')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+        order: Array.from(last.querySelectorAll('.msg-text, .plot')).map(e => e.classList.contains('plot') ? 'plot' : 'text'),
+        y0: at(0), ypi: at(Math.PI), samples: pts.length
+      };
+    `);
+    check('his sentence charts in the preview', sentencePlot.preview.svg && sentencePlot.preview.points > 100 && !sentencePlot.preview.cls.includes('error'), sentencePlot.preview.text.slice(0, 80));
+    check('the command is read out of the sentence', sentencePlot.parts.join(',') === 'plot,text', sentencePlot.parts.join(','));
+    check('the trailing words survive as text', sentencePlot.texts.some(t => /this graph is the what we want/.test(t)), sentencePlot.texts.join(' | '));
+    check('the chart sits where the command was', sentencePlot.order.join(',') === 'plot,text', sentencePlot.order.join(','));
+    check('the curve posted from a sentence is cos(x)', Math.abs(sentencePlot.y0 - 1) < 2e-3 && Math.abs(sentencePlot.ypi + 1) < 2e-3, JSON.stringify([sentencePlot.y0, sentencePlot.ypi]));
+
+    const leadPlot = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      ta.value = 'Before the chart /plot exp(-x/2) x 0..8 and after it, then a second one /plot sin(x) x 0..3.14 the end.';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const svgs = out.querySelectorAll('svg').length;
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 350));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const seq = Array.from(last.querySelectorAll('.msg-text, .plot')).map(e => e.classList.contains('plot') ? 'plot' : e.textContent.replace(/\\s+/g, ' ').trim());
+      return { svgs, seq };
+    `);
+    check('a sentence can carry two charts', leadPlot.svgs === 2, leadPlot.svgs + ' charts in the preview');
+    check('prose and charts keep their order', leadPlot.seq.length === 5 && /^Before the chart/.test(leadPlot.seq[0]) && leadPlot.seq[1] === 'plot' && /^and after it/.test(leadPlot.seq[2]) && leadPlot.seq[3] === 'plot' && /the end/.test(leadPlot.seq[4]), JSON.stringify(leadPlot.seq).slice(0, 320));
+
+    const proseEval = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      ta.value = '= 5 eV -> J is the number we want';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      const alone = { text: out.textContent.replace(/\\s+/g, ' ').trim(), cls: out.className };
+      ta.value = 'The conversion gives\\n= 5 eV -> J\\nand that is the number to quote.';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      const mixed = { lines: out.querySelectorAll('.pv-line').length, text: out.textContent.replace(/\\s+/g, ' ').trim(), cls: out.className };
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 350));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const seq = Array.from(last.querySelectorAll('.msg-text, .msg-eval')).map(e => e.classList.contains('msg-eval') ? 'eval' : 'text');
+      return { alone, mixed, seq };
+    `);
+    check('prose glued to a calculation says what it expected', proseEval.alone.cls.includes('error') && /whole line/.test(proseEval.alone.text), proseEval.alone.text.slice(0, 200));
+    check('that error is not silently posted as a number', !/8\.0\de-19/.test(proseEval.alone.text), proseEval.alone.text.slice(0, 120));
+    check('a multi-line message mixes prose and a calculation', proseEval.mixed.lines === 1 && /8\.011e-19 J/.test(proseEval.mixed.text) && proseEval.seq.join(',') === 'text,eval,text', proseEval.seq.join(',') + ' | ' + proseEval.mixed.text.slice(0, 80));
 
     /* ------------------------------------------------------------ screenshots */
 
@@ -693,11 +773,36 @@ class CDP {
     check('phone: plot preview fits the screen', mobileComposer.svg && mobileComposer.width <= mobileComposer.vw && !mobileComposer.overflow, mobileComposer.width + 'x' + mobileComposer.height + ' of ' + mobileComposer.vw);
     check('phone: composer evaluates without scrolling the page', !mobileComposer.docScroll && /8\.011e-19 J/.test(mobileComposer.evalText), mobileComposer.evalText);
 
+    const phoneSentence = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      ta.value = '/plot cos(x) x 0..6.28 this graph is the what we want';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const previewSvg = document.querySelector('#msg-preview svg');
+      const previewBox = previewSvg ? previewSvg.getBoundingClientRect() : null;
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 400));
+      const msgs = Array.from(document.querySelectorAll('#messages .msg'));
+      const last = msgs[msgs.length - 1];
+      const chart = last.querySelector('.plot svg');
+      const box = chart ? chart.getBoundingClientRect() : null;
+      return {
+        previewFits: !!previewBox && previewBox.width <= window.innerWidth,
+        chart: !!chart,
+        width: box ? Math.round(box.width) : 0,
+        vw: window.innerWidth,
+        texts: Array.from(last.querySelectorAll('.msg-text')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1
+      };
+    `);
+    check('phone: his sentence renders the chart and the words', phoneSentence.chart && /this graph is the what we want/.test(phoneSentence.texts), phoneSentence.texts.slice(0, 90));
+    check('phone: the chart written inside a sentence fits', phoneSentence.previewFits && phoneSentence.width > 0 && phoneSentence.width <= phoneSentence.vw && !phoneSentence.overflow, phoneSentence.width + ' of ' + phoneSentence.vw);
+
     await cdp.evaluate(`
       document.querySelectorAll('#thread-list button')[5].click();
       await new Promise(r => setTimeout(r, 300));
       const box = document.getElementById('messages');
-      const el = document.querySelector('[data-msg="m6"]');
+      const el = document.querySelector('[data-msg="m5"]');
       if (el) box.scrollTop = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
       const ta = document.getElementById('msg-input');
       ta.value = '= 5 eV -> J';
