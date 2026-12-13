@@ -6,8 +6,52 @@
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v4';
-  var STORE_OLD = 'labpad.v3';
+  var STORE = 'labpad.v5';
+  var STORE_OLD = ['labpad.v4', 'labpad.v3'];
+
+  // The version this page reports. CHANGELOG.md carries one line per release and
+  // each release is tagged in git; the three move together.
+  var VERSION = '5.0';
+
+  // One entry per release, newest first. CHANGELOG.md says the same thing in the
+  // repository, and each release carries a git tag of the same number.
+  var CHANGELOG = [
+    {
+      v: '5.0',
+      lines: [
+        'A value can be driven by a slider: step = 8 nm slider 6..10 nm. Dragging it recomputes every cell, chart, document and cross-thread reference that uses the name, and the handle stays where you left it after a reload.',
+        'Charts zoom, pan and read a point out in its own units: wheel or the + and - buttons, drag to move, hover or touch to read.',
+        'The page shows its own version, and every release has a line in CHANGELOG.md and a git tag.'
+      ]
+    },
+    {
+      v: '4.0',
+      lines: [
+        'Measured values carry their errors through + - * /, powers, functions and conversions.',
+        '/fit exp, /fit gauss and /fit power give every parameter with its uncertainty and draw the curve.',
+        'solve() names whether it went exact or numerical, and a LaTeX button on every calculation, chart and data block.'
+      ]
+    },
+    {
+      v: '3.0',
+      lines: [
+        'Matrices, determinants and eigenvalues; calculus in the box; a pasted column with its mean, spread and line.',
+        'A symbol palette for the phone, a help panel generated from one table, and the written docs.'
+      ]
+    },
+    {
+      v: '2.0',
+      lines: [
+        'Cell handles (@m9), replies pinned to the value they were about, per-thread documents and results shared between threads.'
+      ]
+    },
+    {
+      v: '1.0',
+      lines: [
+        'Threads with LaTeX, unit-aware compute cells, a message box that evaluates and plots, and a mobile layout.'
+      ]
+    }
+  ];
 
   // @m9 (a cell in this thread) or @t1.m9 / @t1.F_ceiling (a cell in another thread)
   var REF_RE = /@([A-Za-z][A-Za-z0-9_-]*)(?:\.([A-Za-z][A-Za-z0-9_-]*))?/g;
@@ -418,6 +462,40 @@
               text: 'And every block in the thread carries a **LaTeX** button: the calculation as the formula that was typed and the value it produced, the chart as a pgfplots axis, the pasted columns as a table with the fit under it. Copy it into Overleaf and nothing is retyped, so nothing drifts.'
             }
           ]
+        },
+        {
+          id: 't12',
+          title: 'Drag the trap stiffness and watch everything follow',
+          docs: [
+            {
+              id: 'n1',
+              title: 'Figure caption: force against pull',
+              at: '21:40',
+              body: 'The trap was set to a stiffness of @m2 and the stage pulled to @m3, which is a force of @m4. The ceiling from the kinesin thread is @t1.m9, so this load is @m5 of it.\n\nDrag the handle in the first cell: this caption, the cells above it and the chart all follow as you drag, and they are still where you left them after a reload.'
+            }
+          ],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '21:30',
+              text: 'A slider on the stiffness, so we can see how the force scales before we commit to a trap. Drag it and everything below moves: the cells, the chart, the caption in Documents, and the ratio to the stall force.',
+              replies: []
+            },
+            { id: 'm2', author: 'priya', at: '21:31', cell: 'k_trap = 200 \u00b5N/m slider 50..500 \u00b5N/m', replies: [] },
+            { id: 'm3', author: 'priya', at: '21:32', cell: 'x_pull = 40 nm slider 10..100 nm', replies: [] },
+            { id: 'm4', author: 'priya', at: '21:33', cell: 'F_pull = k_trap * x_pull', replies: [] },
+            { id: 'm5', author: 'priya', at: '21:34', cell: 'load_fraction = F_pull / @t1.m9', replies: [] },
+            {
+              id: 'm6', author: 'arjun', at: '21:36',
+              text: 'The chart is drawn from the same two sliders, so the line moves with them. Zoom it with the wheel or the + and \u2212 buttons, drag it sideways, and hover to read a point off it in its own units:',
+              replies: []
+            },
+            { id: 'm7', author: 'arjun', at: '21:37', plot: { expr: 'k_trap * x * 1 nm', from: 0, to: 100 }, replies: [] },
+            {
+              id: 'm8', author: 'arjun', at: '21:39',
+              text: 'Everything here is still a cell: @m4 is the force at the current handle positions, and any thread can pull it with @t12.F_pull.',
+              replies: []
+            }
+          ]
         }
       ]
     };
@@ -436,7 +514,8 @@
   function load() {
     var saved = null;
     try {
-      var raw = localStorage.getItem(STORE) || localStorage.getItem(STORE_OLD);
+      var raw = localStorage.getItem(STORE);
+      for (var k = 0; !raw && k < STORE_OLD.length; k++) raw = localStorage.getItem(STORE_OLD[k]);
       if (raw) saved = JSON.parse(raw);
     } catch (e) { saved = null; }
     if (!saved || !Array.isArray(saved.threads) || !saved.threads.length) return seed();
@@ -549,9 +628,15 @@
   }
 
   function evalCell(item, thread, env) {
+    var src = item.cell;
+    var spec = sliderOf(item);
+    if (spec) {
+      if (spec.error) return { ok: false, error: spec.error };
+      src = sliderExpr(item, spec);
+    }
     var expanded;
     try {
-      expanded = expandRefs(item.cell, thread);
+      expanded = expandRefs(src, thread);
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) };
     }
@@ -588,6 +673,213 @@
       it._res = res;
       cellCache[thread.id + '|' + it.id] = res;
     });
+  }
+
+  /* ------------------------------------------------------------- sliders */
+  // A value can be driven by a slider instead of typed:
+  //     step = 8 nm slider 6..10 nm
+  // The number before `slider` is where the handle starts; the range runs in the
+  // same unit. Dragging it changes the value for every cell, chart, document and
+  // cross-thread reference that uses the name. The position is kept in the saved
+  // state, so a reload comes back to where the handle was left.
+
+  var SLIDER_HEAD = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([\s\S]*?)\s+slider\s+([\s\S]*)$/;
+  var SLIDER_NUM = '(-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)';
+  var SLIDER_DEF = new RegExp('^' + SLIDER_NUM + '\\s*([\\s\\S]*)$');
+  var SLIDER_RANGE = new RegExp('^' + SLIDER_NUM + '\\s*([\\s\\S]*?)\\s*\\.\\.\\s*' + SLIDER_NUM + '\\s*([\\s\\S]*)$');
+
+  function sliderSpec(expr) {
+    var text = String(expr == null ? '' : expr);
+    if (!/\s+slider\s+/.test(text)) return null;
+    var m = SLIDER_HEAD.exec(text);
+    if (!m) return { name: '', error: 'a slider goes on a named value: step = 8 nm slider 6..10 nm' };
+    var spec = { name: m[1], defValue: null, defUnit: '', from: null, to: null, unit: '', error: null };
+    var d = SLIDER_DEF.exec(m[2].trim());
+    var r = SLIDER_RANGE.exec(m[3].trim());
+    if (!d || !r) {
+      spec.error = 'a slider needs a starting number and a range: ' + m[1] + ' = 8 nm slider 6..10 nm';
+      return spec;
+    }
+    spec.defValue = parseFloat(d[1]);
+    spec.defUnit = (d[2] || '').trim();
+    spec.from = parseFloat(r[1]);
+    spec.to = parseFloat(r[3]);
+    spec.unit = (r[4] || '').trim() || spec.defUnit;
+    if (!(spec.to > spec.from)) {
+      spec.error = 'a slider range runs low to high: ' + m[1] + ' = 8 nm slider 6..10 nm';
+      return spec;
+    }
+    var a = Units.evaluate(String(spec.defValue) + ' ' + spec.defUnit);
+    if (!a.ok) { spec.error = 'the starting value does not read: ' + a.error; return spec; }
+    var b = Units.evaluate('1 ' + spec.unit);
+    if (!b.ok) { spec.error = 'the slider range has no unit this box knows: ' + b.error; return spec; }
+    if (spec.defUnit && !Units.dimEq(a.quantity.d, b.quantity.d)) {
+      spec.error = 'the slider range is in ' + spec.unit + ' but the value is in ' + spec.defUnit;
+      return spec;
+    }
+    return spec;
+  }
+
+  function sliderOf(item) {
+    if (!item || !item.cell) return null;
+    if (!/\s+slider\s+/.test(item.cell)) return null;
+    return sliderSpec(item.cell);
+  }
+
+  function sliderPos(item, spec) {
+    var p = item.sliderPos;
+    if (typeof p === 'number' && isFinite(p)) return Math.min(spec.to, Math.max(spec.from, p));
+    return spec.defValue;
+  }
+
+  function sliderText(item, spec) {
+    return Units.fmtNumber(sliderPos(item, spec)) + (spec.unit ? ' ' + spec.unit : '');
+  }
+
+  // What the cell evaluates: the handle's position, not the number typed when
+  // the cell was written.
+  function sliderExpr(item, spec) {
+    return spec.name + ' = ' + sliderPos(item, spec) + (spec.unit ? ' ' + spec.unit : '');
+  }
+
+  // A step that lands on round numbers: 1, 2, 2.5 or 5 times a power of ten, so
+  // a range like 50..500 moves in 2.5s and 400 is a position you can hit.
+  function sliderStep(spec) {
+    var raw = (spec.to - spec.from) / 200;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var r = raw / mag;
+    var mult = r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10;
+    return mult * mag;
+  }
+
+  function sliderHtml(item, spec) {
+    var pos = sliderPos(item, spec);
+    var step = sliderStep(spec);
+    var range = spec.from + '..' + spec.to + (spec.unit ? ' ' + spec.unit : '');
+    return '<div class="slider-row">' +
+      '<input type="range" class="slider" data-slider="' + esc(item.id) + '"' +
+      ' min="' + spec.from + '" max="' + spec.to + '" step="' + step + '" value="' + pos + '"' +
+      ' aria-label="' + esc(spec.name + ' slider, ' + range) + '">' +
+      '<span class="slider-val">' + esc(sliderText(item, spec)) + '</span>' +
+      '<span class="slider-range">' + esc(range) + '</span>' +
+      '</div>';
+  }
+
+  // Move the handle: quantise to the slider's own step, so the number the cell
+  // evaluates is the number the label shows.
+  function setSlider(id, raw, opts) {
+    var thread = activeThread();
+    if (!thread) return false;
+    var item = itemById(thread, id);
+    if (!item) return false;
+    var spec = sliderOf(item);
+    if (!spec || spec.error) return false;
+    var step = sliderStep(spec);
+    var v = parseFloat(raw);
+    if (!isFinite(v)) return false;
+    var pos = spec.from + Math.round((v - spec.from) / step) * step;
+    pos = Math.min(spec.to, Math.max(spec.from, pos));
+    // Four significant figures is what the label shows, so the number the cell
+    // evaluates is the number the label reads.
+    pos = parseFloat(pos.toPrecision(4));
+    item.sliderPos = pos;
+    if (!(opts && opts.quiet)) save();
+    refreshLive(thread);
+    return true;
+  }
+
+  // Everything that reads the moved value, updated in place. The slider itself
+  // is never rebuilt, or the drag would end the moment it started.
+  function refreshLive(thread) {
+    cellCache = {};
+    computing = {};
+    computeThread(thread);
+    var box = document.getElementById('messages');
+    if (box) {
+      each(box.querySelectorAll('.cell[data-cell]'), function (node) {
+        var item = itemById(thread, node.getAttribute('data-cell'));
+        if (!item || !item.cell) return;
+        var res = item._res || { ok: false, error: 'not evaluated' };
+        var spec = sliderOf(item);
+        var bad = spec && spec.error;
+        node.className = 'cell' + (res.ok && !bad ? '' : ' cell-err') + (spec && !bad ? ' cell-slider' : '');
+        var ex = node.querySelector('.cell-expr');
+        if (ex) ex.outerHTML = cellExprHtml(item, res, spec);
+        var body = node.querySelector('.cell-body');
+        if (body) body.innerHTML = cellBodyHtml(item, res, thread);
+        var val = node.querySelector('.slider-val');
+        if (val && spec && !bad) val.textContent = sliderText(item, spec);
+      });
+      each(box.querySelectorAll('.msg[data-msg]'), function (node) {
+        var item = itemById(thread, node.getAttribute('data-msg'));
+        if (!item || !item.pin) return;
+        var pin = node.querySelector('.pin');
+        if (pin) pin.outerHTML = pinHtml(item.pin, thread);
+      });
+      each(box.querySelectorAll('.plot[data-plot]'), function (el) {
+        var plot = el._plot;
+        if (!plot || plot.error || !plotUsesSlider(plot, thread)) return;
+        if (!resamplePlot(plot, thread)) return;
+        el.innerHTML = plotInner(plot, plot._h || 170);
+        bindPlot(el);
+      });
+    }
+    if (!editingDoc) renderDocs(thread);
+    previewComposer();
+    previewCell();
+  }
+
+  function each(list, fn) {
+    Array.prototype.forEach.call(list, fn);
+  }
+
+  /* ------------------------------------------- which plots read a slider */
+  function sliderCells(thread) {
+    var out = [];
+    flatten(thread).forEach(function (it) {
+      var spec = sliderOf(it);
+      if (spec && !spec.error) out.push({ item: it, spec: spec });
+    });
+    return out;
+  }
+
+  function nameUsesSlider(name, thread, seen, depth) {
+    if (!name || depth > 8 || seen[name]) return false;
+    seen[name] = true;
+    var it = lastDefiner(thread, name);
+    if (!it) return false;
+    var spec = sliderOf(it);
+    if (spec && !spec.error) return true;
+    var toks = String(it.cell).replace(REF_RE, ' ').match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+    for (var i = 0; i < toks.length; i++) if (nameUsesSlider(toks[i], thread, seen, depth + 1)) return true;
+    return false;
+  }
+
+  function exprUsesSlider(expr, thread) {
+    if (!thread) return false;
+    var text = String(expr || '');
+    var refs = [];
+    text.replace(REF_RE, function (whole, a, b) { refs.push(b ? a + '.' + b : a); return whole; });
+    for (var i = 0; i < refs.length; i++) {
+      var t = thread;
+      var target = refs[i];
+      var dot = target.indexOf('.');
+      if (dot > 0) { t = threadById(target.slice(0, dot)); target = target.slice(dot + 1); }
+      if (!t) continue;
+      var it = itemById(t, target) || lastDefiner(t, target);
+      if (!it) continue;
+      var s = sliderOf(it);
+      if (s && !s.error) return true;
+      var nm = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(it.cell || '');
+      if (nm && nameUsesSlider(nm[1], t, {}, 0)) return true;
+    }
+    var toks = text.replace(REF_RE, ' ').match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+    for (var j = 0; j < toks.length; j++) if (nameUsesSlider(toks[j], thread, {}, 0)) return true;
+    return false;
+  }
+
+  function plotUsesSlider(plot, thread) {
+    return !!plot && exprUsesSlider(plot.expr, thread);
   }
 
   /* ------------------------------------------------------------- rendering */
@@ -747,34 +1039,49 @@
     }).join('');
   }
 
-  function cellHtml(item, thread) {
-    var res = item._res || { ok: false, error: 'not evaluated' };
-    var cls = res.ok ? 'cell' : 'cell cell-err';
-    var out = '<div class="' + cls + '" data-cell="' + esc(item.id) + '">';
-    out += '<div class="cell-expr"><span class="cell-eq">=</span><code>' + exprHtml(item.cell) + '</code>' +
+  function cellExprHtml(item, res, spec) {
+    var text = spec && !spec.error ? sliderExpr(item, spec) : item.cell;
+    return '<div class="cell-expr"><span class="cell-eq">=</span><code>' + exprHtml(text) + '</code>' +
       '<span class="cell-tools">' +
       '<button type="button" class="cell-ref" data-act="use-ref" data-id="' + esc(item.id) +
       '" title="Insert @' + esc(item.id) + ' into the cell box">@' + esc(item.id) + '</button>' +
       '<button type="button" data-act="edit-cell" data-id="' + esc(item.id) + '">edit</button>' +
-      latexBtn(latexForResult(item.cell, res)) +
+      latexBtn(latexForResult(text, res)) +
       '</span></div>';
+  }
+
+  // The part of a cell that moves when a slider does: the value, its extras, its
+  // base units. Kept apart from the expression line and the slider itself.
+  function cellBodyHtml(item, res, thread) {
+    var out = '';
     if (res.ok) {
       if (res.latex) {
-        out += '<div class="cell-out cell-drawn"><span class="arrow">→</span><div class="math-inline">' + mathHtml(res.latex, false) + '</div></div>';
+        out += '<div class="cell-out cell-drawn"><span class="arrow">\u2192</span><div class="math-inline">' + mathHtml(res.latex, false) + '</div></div>';
       } else {
-        out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.text) + '</span></div>';
+        out += '<div class="cell-out"><span class="arrow">\u2192</span><span class="val">' + esc(res.text) + '</span></div>';
       }
       out += extraLines(res.extras);
       if (res.base) out += '<div class="cell-base">SI base units: ' + esc(res.base) + '</div>';
       if (res.name) {
-        out += '<div class="cell-named">named result <b>' + esc(res.name) + '</b> · any thread can use <code>@' +
+        out += '<div class="cell-named">named result <b>' + esc(res.name) + '</b> \u00b7 any thread can use <code>@' +
           esc(thread.id) + '.' + esc(res.name) + '</code></div>';
       }
     } else {
-      out += '<div class="cell-out"><span class="arrow">→</span><span class="val">' + esc(res.error) + '</span></div>';
+      out += '<div class="cell-out"><span class="arrow">\u2192</span><span class="val">' + esc(res.error) + '</span></div>';
     }
-    out += '</div>';
     return out;
+  }
+
+  function cellHtml(item, thread) {
+    var res = item._res || { ok: false, error: 'not evaluated' };
+    var spec = sliderOf(item);
+    var bad = spec && spec.error;
+    var cls = 'cell' + (res.ok && !bad ? '' : ' cell-err') + (spec && !bad ? ' cell-slider' : '');
+    return '<div class="' + cls + '" data-cell="' + esc(item.id) + '">' +
+      cellExprHtml(item, res, spec) +
+      (spec && !bad ? sliderHtml(item, spec) : '') +
+      '<div class="cell-body">' + cellBodyHtml(item, res, thread) + '</div>' +
+      '</div>';
   }
 
   function partHtml(part, thread) {
@@ -915,8 +1222,10 @@
 
     var box = document.getElementById('messages');
     var html = '';
+    resetPlotRefs();
     thread.messages.forEach(function (m) { html += messageHtml(m, false, thread); });
     box.innerHTML = html;
+    bindPlots(box);
     renderDocs(thread);
     setView(view);
     if (opts && opts.scrollEnd) box.scrollTop = box.scrollHeight;
@@ -1387,45 +1696,70 @@
     return v === 0 ? '0' : Units.fmtNumber(v);
   }
 
+  var PLOT_W = 320;
+  var plotClipSeq = 0;
+  var plotSeq = 0;
+  var plotRefs = {};
+
+  // The window a chart is drawn through. Zooming and panning move it; without
+  // one the chart shows the whole range it was posted with.
+  function plotView(plot) {
+    var v = plot.view;
+    if (!v || !isFinite(v.x0) || !isFinite(v.x1) || !(v.x1 > v.x0) || !isFinite(v.y0) || !isFinite(v.y1) || !(v.y1 > v.y0)) {
+      return { x0: plot.from, x1: plot.to, y0: plot.yMin, y1: plot.yMax };
+    }
+    return { x0: v.x0, x1: v.x1, y0: v.y0, y1: v.y1 };
+  }
+
+  // Data to pixels and back, so the drawing and the pointer readout cannot
+  // disagree about where a point is.
+  function plotGeom(plot, height) {
+    var H = height || 170;
+    var W = PLOT_W, padL = 46, padR = 12, padT = 16, padB = 24;
+    var iw = W - padL - padR, ih = H - padT - padB;
+    var v = plotView(plot);
+    var spanX = (v.x1 - v.x0) || 1, spanY = (v.y1 - v.y0) || 1;
+    return {
+      W: W, H: H, padL: padL, padR: padR, padT: padT, padB: padB, iw: iw, ih: ih, view: v,
+      sx: function (x) { return padL + ((x - v.x0) / spanX) * iw; },
+      sy: function (y) { return padT + ((v.y1 - y) / spanY) * ih; },
+      dx: function (px) { return v.x0 + ((px - padL) / iw) * spanX; },
+      dy: function (py) { return v.y1 - ((py - padT) / ih) * spanY; }
+    };
+  }
+
   function plotSvg(plot, height) {
     if (!plot || !plot.samples || !plot.samples.length) return '';
-    var H = height || 170;
-    var W = 320;
-    var padL = 46;
-    var padR = 12;
-    var padT = 16;
-    var padB = 24;
-    var iw = W - padL - padR;
-    var ih = H - padT - padB;
+    var g = plotGeom(plot, height);
+    var W = g.W, H = g.H, padL = g.padL, padT = g.padT, iw = g.iw, ih = g.ih;
     var f = plot.factor || 1;
-    var spanX = (plot.to - plot.from) || 1;
-    var spanY = (plot.yMax - plot.yMin) || 1;
+    var v = g.view;
+    var spanX = (v.x1 - v.x0) || 1, spanY = (v.y1 - v.y0) || 1;
     var i, x, y, px, py;
-
-    function sx(v) { return padL + ((v - plot.from) / spanX) * iw; }
-    function sy(v) { return padT + ((plot.yMax - v) / spanY) * ih; }
+    var clip = 'plotclip' + (++plotClipSeq);
 
     var out = '<svg class="plot-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
       '" role="img" aria-label="' + esc('plot of ' + plot.expr + ' for x from ' + plot.from + ' to ' + plot.to) + '">';
+    out += '<clipPath id="' + clip + '"><rect x="' + padL + '" y="' + padT + '" width="' + iw + '" height="' + ih + '"/></clipPath>';
 
     for (i = 0; i <= 4; i++) {
-      x = plot.from + spanX * (i / 4);
-      px = sx(x);
+      x = v.x0 + spanX * (i / 4);
+      px = g.sx(x);
       out += '<line class="plot-grid" x1="' + px.toFixed(1) + '" y1="' + padT + '" x2="' + px.toFixed(1) + '" y2="' + (padT + ih) + '"/>';
       out += '<text class="plot-tick" x="' + px.toFixed(1) + '" y="' + (padT + ih + 13) + '" text-anchor="middle">' + esc(tickText(x)) + '</text>';
     }
     for (i = 0; i <= 3; i++) {
-      y = plot.yMin + spanY * (i / 3);
-      py = sy(y);
+      y = v.y0 + spanY * (i / 3);
+      py = g.sy(y);
       out += '<line class="plot-grid" x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + iw) + '" y2="' + py.toFixed(1) + '"/>';
       out += '<text class="plot-tick" x="' + (padL - 6) + '" y="' + (py + 3).toFixed(1) + '" text-anchor="end">' + esc(tickText(y / f)) + '</text>';
     }
-    if (plot.yMin < 0 && plot.yMax > 0) {
-      py = sy(0);
+    if (v.y0 < 0 && v.y1 > 0) {
+      py = g.sy(0);
       out += '<line class="plot-axis" x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + iw) + '" y2="' + py.toFixed(1) + '"/>';
     }
-    if (plot.from < 0 && plot.to > 0) {
-      px = sx(0);
+    if (v.x0 < 0 && v.x1 > 0) {
+      px = g.sx(0);
       out += '<line class="plot-axis" x1="' + px.toFixed(1) + '" y1="' + padT + '" x2="' + px.toFixed(1) + '" y2="' + (padT + ih) + '"/>';
     }
     out += '<rect class="plot-frame" x="' + padL + '" y="' + padT + '" width="' + iw + '" height="' + ih + '" fill="none"/>';
@@ -1434,13 +1768,31 @@
     var pen = false;
     plot.samples.forEach(function (pt) {
       if (pt[1] === null || !isFinite(pt[1])) { pen = false; return; }
-      d += (pen ? 'L' : 'M') + sx(pt[0]).toFixed(1) + ' ' + sy(pt[1]).toFixed(1) + ' ';
+      d += (pen ? 'L' : 'M') + g.sx(pt[0]).toFixed(1) + ' ' + g.sy(pt[1]).toFixed(1) + ' ';
       pen = true;
     });
-    out += '<path class="plot-curve" d="' + d.trim() + '"/>';
+    out += '<path class="plot-curve" clip-path="url(#' + clip + ')" d="' + d.trim() + '"/>';
     if (plot.unit) out += '<text class="plot-unit" x="' + padL + '" y="' + (padT - 5) + '">' + esc(plot.unit) + '</text>';
+    out += '<g class="plot-readout" hidden>' +
+      '<line class="plot-cross" x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + ih) + '"/>' +
+      '<circle class="plot-dot" cx="' + padL + '" cy="' + padT + '" r="3"/>' +
+      '<text class="plot-readout-text" x="' + (padL + 5) + '" y="' + (padT + 11) + '"></text>' +
+      '</g>';
     out += '</svg>';
     return out;
+  }
+
+  function plotInner(plot, height) {
+    var cap = '<div class="plot-cap"><code>/plot ' + esc(plot.expr || '') + '</code>' +
+      '<span class="plot-range">x = ' + esc(String(plot.from)) + '..' + esc(String(plot.to)) + '</span></div>';
+    if (plot.error) return cap + '<div class="plot-msg">' + esc(plot.error) + '</div>';
+    var tools = '<div class="block-tools plot-tools">' +
+      '<button type="button" class="plot-zoom" data-plot-zoom="out" aria-label="Zoom out">\u2212</button>' +
+      '<button type="button" class="plot-zoom" data-plot-zoom="in" aria-label="Zoom in">+</button>' +
+      '<button type="button" class="plot-reset" data-plot-reset="1"' + (plot.view ? '' : ' hidden') + '>reset</button>' +
+      latexBtn(Latex.plotTex(plot)) +
+      '</div>';
+    return cap + tools + '<div class="plot-wrap">' + plotSvg(plot, height) + '</div>';
   }
 
   function plotBlock(plot, thread, height) {
@@ -1458,12 +1810,198 @@
         plot.error = fresh.error;
       }
     }
-    var cap = '<div class="plot-cap"><code>/plot ' + esc(plot.expr || '') + '</code>' +
-      '<span class="plot-range">x = ' + esc(String(plot.from)) + '..' + esc(String(plot.to)) + '</span></div>';
-    if (plot.error) {
-      return '<div class="plot plot-err">' + cap + '<div class="plot-msg">' + esc(plot.error) + '</div></div>';
+    plot._h = height || 170;
+    var key = 'p' + (plotSeq++);
+    plotRefs[key] = plot;
+    var cls = 'plot' + (plot.error ? ' plot-err' : '');
+    return '<div class="' + cls + '" data-plot="' + key + '">' + plotInner(plot, plot._h) + '</div>';
+  }
+
+  function resetPlotRefs() {
+    plotSeq = 0;
+    plotRefs = {};
+  }
+
+  function bindPlot(el) {
+    var plot = plotRefs[el.getAttribute('data-plot')];
+    if (plot) el._plot = plot;
+  }
+
+  function bindPlots(root) {
+    if (!root) return;
+    each(root.querySelectorAll('.plot[data-plot]'), bindPlot);
+  }
+
+  // Sample a posted chart again, for the case a slider moves under it.
+  function resamplePlot(plot, thread) {
+    var fresh = plotSamples({ expr: plot.expr, from: plot.from, to: plot.to }, thread);
+    if (!fresh.ok) { plot.error = fresh.error; return false; }
+    delete plot.error;
+    plot.samples = fresh.samples;
+    plot.unit = fresh.unit;
+    plot.factor = fresh.factor;
+    plot.yMin = fresh.yMin;
+    plot.yMax = fresh.yMax;
+    return true;
+  }
+
+  /* ------------------------------------------- chart zoom, pan and readout */
+
+  function svgPoint(svg, ev) {
+    var rect = svg.getBoundingClientRect();
+    var vb = svg.viewBox && svg.viewBox.baseVal;
+    var w = vb && vb.width ? vb.width : PLOT_W;
+    var h = vb && vb.height ? vb.height : 170;
+    var kx = rect.width ? w / rect.width : 1;
+    var ky = rect.height ? h / rect.height : 1;
+    return { x: (ev.clientX - rect.left) * kx, y: (ev.clientY - rect.top) * ky };
+  }
+
+  function plotElOf(node) {
+    var svg = node && node.closest ? node.closest('.plot-svg') : null;
+    var el = svg ? svg.closest('.plot') : null;
+    return el && el._plot ? el : null;
+  }
+
+  function redrawPlot(el) {
+    var plot = el._plot;
+    if (!plot) return;
+    el.className = 'plot' + (plot.error ? ' plot-err' : '');
+    el.innerHTML = plotInner(plot, plot._h || 170);
+  }
+
+  function zoomPlot(el, factor, at) {
+    var plot = el._plot;
+    if (!plot || plot.error) return false;
+    var v = plotView(plot);
+    var cx = at && isFinite(at.x) ? at.x : (v.x0 + v.x1) / 2;
+    var cy = at && isFinite(at.y) ? at.y : (v.y0 + v.y1) / 2;
+    var nx0 = cx - (cx - v.x0) / factor;
+    var nx1 = cx + (v.x1 - cx) / factor;
+    var ny0 = cy - (cy - v.y0) / factor;
+    var ny1 = cy + (v.y1 - cy) / factor;
+    if (!(nx1 > nx0) || !(ny1 > ny0)) return false;
+    plot.view = { x0: nx0, x1: nx1, y0: ny0, y1: ny1 };
+    redrawPlot(el);
+    save();
+    return true;
+  }
+
+  function resetPlot(el) {
+    var plot = el._plot;
+    if (!plot) return;
+    delete plot.view;
+    redrawPlot(el);
+    save();
+  }
+
+  function sampleAt(plot, x) {
+    var s = plot.samples || [];
+    if (!s.length) return null;
+    if (x <= s[0][0]) return s[0][1] === null ? null : s[0];
+    var last = s[s.length - 1];
+    if (x >= last[0]) return last[1] === null ? null : last;
+    for (var i = 1; i < s.length; i++) {
+      if (s[i][0] >= x) {
+        var a = s[i - 1], b = s[i];
+        if (a[1] === null || b[1] === null) return null;
+        var t = (x - a[0]) / ((b[0] - a[0]) || 1);
+        return [x, a[1] + (b[1] - a[1]) * t];
+      }
     }
-    return '<div class="plot">' + cap + blockTools(Latex.plotTex(plot)) + plotSvg(plot, height) + '</div>';
+    return null;
+  }
+
+  function showReadout(el, px, py) {
+    var plot = el._plot;
+    if (!plot || plot.error) return;
+    var svg = el.querySelector('.plot-svg');
+    var g = svg ? svg.querySelector('.plot-readout') : null;
+    if (!g) return;
+    var geo = plotGeom(plot, plot._h || 170);
+    if (px < geo.padL || px > geo.padL + geo.iw || py < geo.padT || py > geo.padT + geo.ih) { hideReadout(el); return; }
+    var x = geo.dx(px);
+    var pt = sampleAt(plot, x);
+    var f = plot.factor || 1;
+    var line = g.querySelector('.plot-cross');
+    var dot = g.querySelector('.plot-dot');
+    var text = g.querySelector('.plot-readout-text');
+    line.setAttribute('x1', px.toFixed(1));
+    line.setAttribute('x2', px.toFixed(1));
+    var label = 'x = ' + Units.fmtNumber(x);
+    if (pt) {
+      dot.setAttribute('cx', px.toFixed(1));
+      dot.setAttribute('cy', geo.sy(pt[1]).toFixed(1));
+      dot.removeAttribute('hidden');
+      label += '   y = ' + Units.fmtNumber(pt[1] / f) + (plot.unit ? ' ' + plot.unit : '');
+    } else {
+      dot.setAttribute('hidden', 'hidden');
+    }
+    text.textContent = label;
+    g.removeAttribute('hidden');
+  }
+
+  function hideReadout(el) {
+    var g = el && el.querySelector ? el.querySelector('.plot-readout') : null;
+    if (g) g.setAttribute('hidden', 'hidden');
+  }
+
+  var plotDrag = null;
+  var lastHover = null;
+
+  function onPlotPointerDown(ev) {
+    var el = plotElOf(ev.target);
+    if (!el || !el._plot || el._plot.error) return;
+    var svg = el.querySelector('.plot-svg');
+    if (!svg) return;
+    var p = svgPoint(svg, ev);
+    plotDrag = { el: el, id: ev.pointerId, x: p.x, y: p.y, view: plotView(el._plot), geo: plotGeom(el._plot, el._plot._h || 170), moved: false };
+    showReadout(el, p.x, p.y);
+  }
+
+  function onPlotPointerMove(ev) {
+    if (plotDrag && ev.pointerId === plotDrag.id) {
+      var d = plotDrag;
+      var svg = d.el.querySelector('.plot-svg');
+      if (!svg) return;
+      var p = svgPoint(svg, ev);
+      var perX = (d.view.x1 - d.view.x0) / d.geo.iw;
+      var perY = (d.view.y1 - d.view.y0) / d.geo.ih;
+      var dx = -(p.x - d.x) * perX;
+      var dy = (p.y - d.y) * perY;
+      if (Math.abs(p.x - d.x) > 1 || Math.abs(p.y - d.y) > 1) d.moved = true;
+      d.el._plot.view = { x0: d.view.x0 + dx, x1: d.view.x1 + dx, y0: d.view.y0 + dy, y1: d.view.y1 + dy };
+      redrawPlot(d.el);
+      showReadout(d.el, p.x, p.y);
+      return;
+    }
+    var el = plotElOf(ev.target);
+    if (el) {
+      var s2 = el.querySelector('.plot-svg');
+      if (s2) { var q = svgPoint(s2, ev); showReadout(el, q.x, q.y); }
+      lastHover = el;
+      return;
+    }
+    if (lastHover) { hideReadout(lastHover); lastHover = null; }
+  }
+
+  function onPlotPointerUp(ev) {
+    if (plotDrag && ev.pointerId === plotDrag.id) {
+      if (plotDrag.moved) save();
+      plotDrag = null;
+    }
+  }
+
+  function onPlotWheel(ev) {
+    var el = plotElOf(ev.target);
+    if (!el || !el._plot || el._plot.error) return;
+    ev.preventDefault();
+    var svg = el.querySelector('.plot-svg');
+    if (!svg) return;
+    var p = svgPoint(svg, ev);
+    var geo = plotGeom(el._plot, el._plot._h || 170);
+    zoomPlot(el, ev.deltaY < 0 ? 1.25 : 1 / 1.25, { x: geo.dx(p.x), y: geo.dy(p.y) });
+    showReadout(el, p.x, p.y);
   }
 
   /* ------------------------------------------------------------ data blocks */
@@ -1763,6 +2301,7 @@
     }
     var html = '';
     var failed = false;
+    resetPlotRefs();
     segments.forEach(function (seg) {
       if (seg.type === 'text') return;
       if (seg.type === 'eval') {
@@ -1803,6 +2342,7 @@
     }
     out.className = 'msg-preview' + (failed ? ' error' : '');
     out.innerHTML = html;
+    bindPlots(out);
   }
 
   function postComposer() {
@@ -1971,6 +2511,7 @@
         ['= <expression>', 'Works it out with units before you post, and the post keeps the number it was posted with. A calculation is a whole line.'],
         ['= 5 eV -> J', 'Puts the answer in the unit you asked for. Refused when the dimensions do not match.'],
         ['/plot <expr> x <a>..<b>', 'Draws the expression inline, inside a sentence. The command ends where the range ends, so the words around it stay words.'],
+        ['wheel, + \u2212, drag, hover', 'On any chart: zoom with the wheel or the buttons, drag it sideways to pan, hover or touch to read a point off it as x and y in the chart\'s own units. reset puts it back.'],
         ['@m9   @t1.m9', 'That exact cell here, or that cell in thread t1.'],
         ['/help', 'Opens this panel.']
       ]
@@ -2024,6 +2565,7 @@
       title: 'The cell box and references',
       rows: [
         ['name = <expression>', 'A cell that names a result. Every cell below it, and any thread, can use the name.'],
+        ['name = 8 nm slider 6..10 nm', 'A slider on the value. Drag it and every cell, chart, document and cross-thread reference that uses the name follows, live. The handle stays where you left it after a reload.'],
         ['@m9', 'The exact cell, even if the name it defines is redefined further down the thread.'],
         ['@t1.F_ceiling', 'Thread t1 current definition of that name.'],
         ['Reply', 'A reply to a cell pins the value it was about, and shows both values if the cell later changes.'],
@@ -2087,7 +2629,12 @@
   function renderHelp() {
     var body = document.getElementById('help-body');
     if (!body) return;
-    var html = '';
+    var html = '<h3 id="help-version">This build: v' + esc(VERSION) + '</h3><table class="help-table">';
+    CHANGELOG.forEach(function (c) {
+      html += '<tr><td class="k">v' + esc(c.v) + '</td><td>' + c.lines.map(function (l) { return esc(l); }).join(' ') + '</td></tr>';
+    });
+    html += '</table>';
+    html += '<p class="help-note">Every release is tagged in git, and <a href="https://github.com/twouponedownquark-alt/labpad/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a> carries the same lines.</p>';
     HELP.forEach(function (sec) {
       html += '<h3>' + esc(sec.title) + '</h3><table class="help-table">';
       sec.rows.forEach(function (r) {
@@ -2115,10 +2662,26 @@
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex]');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex],[data-plot-zoom],[data-plot-reset],#version-badge');
     if (!target) return;
 
     if (target.hasAttribute('data-latex')) { copyLatex(target); return; }
+    if (target.id === 'version-badge') {
+      openHelp();
+      var vsec = document.getElementById('help-version');
+      if (vsec) vsec.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (target.hasAttribute('data-plot-reset')) {
+      var pReset = target.closest('.plot');
+      if (pReset) resetPlot(pReset);
+      return;
+    }
+    if (target.hasAttribute('data-plot-zoom')) {
+      var pZoom = target.closest('.plot');
+      if (pZoom) zoomPlot(pZoom, target.getAttribute('data-plot-zoom') === 'in' ? 1.6 : 1 / 1.6);
+      return;
+    }
     if (target.id === 'help-open') { openHelp(); return; }
     if (target.id === 'help-close') { closeHelp(); return; }
     if (target.id === 'palette-close') { togglePalette(false); return; }
@@ -2211,6 +2774,19 @@
     }
   });
 
+  // A slider drag has to reach the cells, charts, documents and pins without
+  // rebuilding the slider itself, or the drag would end where it started.
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches('input[data-slider]')) setSlider(t.getAttribute('data-slider'), t.value);
+  });
+
+  document.addEventListener('pointerdown', onPlotPointerDown);
+  document.addEventListener('pointermove', onPlotPointerMove);
+  document.addEventListener('pointerup', onPlotPointerUp);
+  document.addEventListener('pointercancel', onPlotPointerUp);
+  document.addEventListener('wheel', onPlotWheel, { passive: false });
+
   document.getElementById('cell-input').addEventListener('input', previewCell);
   document.getElementById('cell-input').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
@@ -2276,6 +2852,12 @@
     if (pb && !pb.hidden) togglePalette(false);
   });
 
+  var badge = document.getElementById('version-badge');
+  if (badge) {
+    badge.textContent = 'v' + VERSION;
+    badge.title = 'Labpad v' + VERSION + ' - what changed';
+  }
+
   renderPalette('greek');
   render();
   window.Labpad = {
@@ -2308,6 +2890,21 @@
         return plotSamples(seg, activeThread());
       }
     },
+    version: VERSION,
+    changelog: CHANGELOG,
+    slider: {
+      parse: sliderSpec,
+      of: sliderOf,
+      set: function (id, v) { return setSlider(id, v); }
+    },
+    plot: {
+      view: plotView,
+      geom: plotGeom,
+      reset: resetPlot,
+      zoom: zoomPlot,
+      usesSlider: plotUsesSlider
+    },
+    refresh: function () { refreshLive(activeThread()); },
     valueOf: function (threadId, handle) {
       var t = threadById(threadId);
       if (!t) return 'no thread';

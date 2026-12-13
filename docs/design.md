@@ -105,6 +105,41 @@ expression, the range and the axis unit; a column leaves as a table with the fit
 under it. The point is not that the box can print LaTeX, it is that a number
 argued over in the thread reaches the paper without being retyped.
 
+## A slider is a value, not a widget
+
+The obvious way to build a slider is to attach one to an input: a control that
+says "this cell is interactive". That puts the state in the wrong place, because
+then the number in the thread and the number on the handle are two things that
+have to be kept in step, and the first time they disagree the thread is lying.
+
+So the slider is written into the value itself:
+
+    step = 8 nm slider 6..10 nm
+
+The cell keeps the name, the unit and the range; the handle's position is one
+number in the saved state, and the expression the cell evaluates is rebuilt from
+it (`step = 7.4 nm`). There is no second copy to drift: what the label says, what
+the cell evaluates, what the chart is drawn from and what a document quotes are
+all the same evaluation.
+
+Two consequences follow, and both are deliberate. Dragging has to reach the
+cells, the charts, the documents and the pins **without rebuilding the slider**,
+or the drag ends the moment it starts, so a slider move updates the parts of the
+page that changed rather than re-rendering the thread. And a chart is only
+re-sampled when its expression depends on the moved name; a chart that does not
+keeps the samples it was posted with, which is the rule the rest of the app
+already follows.
+
+## A chart you can move is still the chart that was posted
+
+Zooming changes the window, not the data: the samples are the samples that were
+posted, and the axes are redrawn through a different range. That keeps the
+promise the thread makes (a posted chart does not silently follow a later edit)
+while letting someone look closely at the part they care about. The hover readout
+is computed from the same samples through the same geometry the drawing used, so
+the number under the pointer is the number on the curve, not a re-evaluation that
+could disagree with it.
+
 ## What was left out on purpose
 
 - Storing a matrix in a cell name. The name environment holds scalars with units;
@@ -118,11 +153,14 @@ argued over in the thread reaches the paper without being retyped.
 ## Checking it
 
 `node check.js` drives the deployed page in headless Chrome over CDP and asserts
-165 things: the seeded threads, unit arithmetic, cell references, pins,
+236 things: the seeded threads, unit arithmetic, cell references, pins,
 documents, the plot parser, the composer, matrices, calculus, data blocks, the
-palette, the help panel, the old-page migration, and the phone layout at 390
-pixels wide. It writes the screenshots in the repository root, so the pictures in
-the README are the pictures the checks looked at.
+palette, the help panel, the sliders (dragging, the label agreeing with the
+value, the document and the other thread following, the saved position, the
+refusals), chart zoom, pan and the readout, the version and its changelog, the
+old-page migration, and the phone layout at 390 pixels wide. It writes the
+screenshots in the repository root, so the pictures in the README are the
+pictures the checks looked at.
 
 Point it at the live site rather than the local file with
 `LABPAD_URL=https://twouponedownquark-alt.github.io/labpad/ node check.js`.
