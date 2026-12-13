@@ -1756,7 +1756,9 @@
       out.className = 'msg-preview';
       out.innerHTML = '<span class="hint">Start a line with <b>=</b> to work something out, or write <b>/plot sin(x) x 0..6.28</b> anywhere in a sentence to chart it. ' +
         'Constants (kB, hbar, e, me, c, NA, R) and <b>5 eV -&gt; J</b> work here and in the cell box. ' +
-        'Paste a column of numbers for its mean and spread. The <b>&#8721;</b> button has symbols, units and functions, and <b>Help</b> lists everything.</span>';
+        'Paste a column of numbers for its mean and spread, and <b>/fit exp</b> under it for a curve. ' +
+        'A measured value carries its error: <b>1.234(5) mm / 2.15(3) s</b>. <b>solve(x^2 = 4, x)</b> finds roots. ' +
+        'The <b>&#8721;</b> button has symbols, units and functions, <b>Help</b> lists everything, and every result has a <b>LaTeX</b> button.</span>';
       return;
     }
     var html = '';
