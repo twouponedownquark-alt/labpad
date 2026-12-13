@@ -304,6 +304,121 @@
             }
           ]
         }
+        ,
+        {
+          id: 't9',
+          title: 'A speed with its error, without the propagation step',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '19:02',
+              text: 'The stage calibration run: a 1.234 mm traverse timed by hand. Every measured number here carries its error in the last digit, the way it is written on the bench sheet, and the arithmetic carries it through.'
+            },
+            { id: 'm2', author: 'priya', at: '19:03', cell: 'd = 1.234(5) mm' },
+            { id: 'm3', author: 'priya', at: '19:03', cell: 't = 2.15(3) s' },
+            {
+              id: 'm4', author: 'priya', at: '19:04', cell: 'v = d / t',
+              replies: [
+                {
+                  id: 'r1', author: 'arjun', at: '19:11',
+                  text: 'No separate propagation line, which is the whole point. Writing 1.234(5) means 1.234 ± 0.005, and the division adds the two relative errors in quadrature.'
+                }
+              ]
+            },
+            {
+              id: 'm5', author: 'arjun', at: '19:14',
+              text: 'Same for a density: the mass of the sample follows the two measured numbers, and its error comes with it.'
+            },
+            { id: 'm6', author: 'arjun', at: '19:15', cell: 'density = 2.70(2) g/cm^3 -> g/cm^3' },
+            { id: 'm7', author: 'arjun', at: '19:15', cell: 'V = 1.20(1) cm^3 -> cm^3' },
+            { id: 'm8', author: 'arjun', at: '19:16', cell: 'm_sample = density * V -> g' },
+            {
+              id: 'm9', author: 'priya', at: '19:20',
+              text: 'And it survives a conversion: the same value in the unit you asked for, with the error converted with it.'
+            },
+            { id: 'm10', author: 'priya', at: '19:21', eval: { expr: 'v -> µm/s' } },
+            {
+              id: 'm11', author: 'priya', at: '19:23',
+              text: 'What it refuses: an exponent that carries an error, and an error written on the wrong side of the unit. Both say so instead of guessing.'
+            },
+            { id: 'm12', author: 'priya', at: '19:24', eval: { expr: '2^(1.0(1))' } },
+            { id: 'm13', author: 'priya', at: '19:25', eval: { expr: '1.23 +/- 0.04 m' } }
+          ]
+        },
+        {
+          id: 't10',
+          title: 'A decay and a peak: fits that are not straight lines',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'arjun', at: '19:40',
+              text: 'The photodiode decay from this morning, pasted as two columns. `/fit exp` on the line after the numbers asks for an exponential rather than the default straight line:'
+            },
+            {
+              id: 'm2', author: 'arjun', at: '19:41',
+              parts: [{
+                type: 'data',
+                fit: 'exp',
+                text: '0 µs, 1243 mV\n1 µs, 928 mV\n2 µs, 731 mV\n3 µs, 540 mV\n4 µs, 430 mV\n5 µs, 322 mV\n6 µs, 262 mV\n7 µs, 199 mV\n8 µs, 165 mV\n9 µs, 128 mV'
+              }]
+            },
+            {
+              id: 'm3', author: 'arjun', at: '19:43',
+              text: 'Every parameter comes back with its own uncertainty, and r squared with them. That sentence used to take a separate fitting program and a hand-typed table.'
+            },
+            {
+              id: 'm4', author: 'arjun', at: '19:46',
+              text: 'The same box fits a peak. A gaussian has four parameters, so it needs four rows at least, and it says so when it does not have them:'
+            },
+            {
+              id: 'm5', author: 'arjun', at: '19:47',
+              parts: [{
+                type: 'data',
+                fit: 'gauss',
+                text: '398.0 nm, 0.21 pA\n398.4 nm, 0.24 pA\n398.8 nm, 0.35 pA\n399.2 nm, 0.72 pA\n399.6 nm, 1.68 pA\n400.0 nm, 2.91 pA\n400.4 nm, 3.09 pA\n400.8 nm, 2.25 pA\n401.2 nm, 1.21 pA\n401.6 nm, 0.52 pA\n402.0 nm, 0.27 pA'
+              }]
+            },
+            {
+              id: 'm6', author: 'priya', at: '19:52',
+              text: 'And a power law, when the thing is a scaling rather than a decay:'
+            },
+            {
+              id: 'm7', author: 'priya', at: '19:53',
+              parts: [{
+                type: 'data',
+                fit: 'power',
+                text: '1.0 mm, 1.712 N\n1.5 mm, 0.951 N\n2.0 mm, 0.657 N\n2.5 mm, 0.463 N\n3.0 mm, 0.372 N\n3.5 mm, 0.288 N\n4.0 mm, 0.249 N\n4.5 mm, 0.203 N'
+              }]
+            },
+            {
+              id: 'm8', author: 'priya', at: '19:55',
+              text: 'The exponent comes out at $-1.41 \\pm 0.01$, near the $-\\tfrac{3}{2}$ the model predicts, and the fit is drawn as the curve it is rather than as a line through points it does not follow.'
+            }
+          ]
+        },
+        {
+          id: 't11',
+          title: 'Solving, and the LaTeX that leaves with it',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '20:10',
+              text: 'How far can the trap pull before the bond takes 2 mJ? One equation, one unknown, and the unknown has units:'
+            },
+            { id: 'm2', author: 'priya', at: '20:11', cell: 'k_trap = 200 N/m' },
+            { id: 'm3', author: 'priya', at: '20:11', cell: 'solve(0.5*k_trap*x^2 = 2 mJ, x)' },
+            {
+              id: 'm4', author: 'priya', at: '20:13',
+              text: 'It says which route it took: this one is a quadratic, so it is solved with the formula and the answer is exact, to both signs. Where no formula exists it scans and bisects, and says that instead.'
+            },
+            { id: 'm5', author: 'priya', at: '20:14', cell: 'solve(exp(-x/2) = 0.3, x)' },
+            { id: 'm6', author: 'priya', at: '20:15', cell: 'solve(x^3 - 2*x - 5 = 0, x)' },
+            {
+              id: 'm7', author: 'arjun', at: '20:22',
+              text: 'And every block in the thread carries a **LaTeX** button: the calculation as the formula that was typed and the value it produced, the chart as a pgfplots axis, the pasted columns as a table with the fit under it. Copy it into Overleaf and nothing is retyped, so nothing drifts.'
+            }
+          ]
+        }
       ]
     };
   }
@@ -552,6 +667,71 @@
       '<span class="time">' + esc(at) + '</span></div>';
   }
 
+  /* --------------------------------------------------------- LaTeX export */
+  // Every block that shows a result can leave as LaTeX, so a number argued over
+  // in the thread goes into the paper without being retyped.
+  function latexBtn(text) {
+    if (!text) return '';
+    return '<button type="button" class="latex-btn" data-latex="' + esc(text) +
+      '" title="Copy this as LaTeX for Overleaf">LaTeX</button>';
+  }
+
+  function blockTools(text) {
+    var btn = latexBtn(text);
+    return btn ? '<div class="block-tools">' + btn + '</div>' : '';
+  }
+
+  function latexForResult(expr, res) {
+    if (!res || !res.ok) return '';
+    try {
+      if (res.latex) return Latex.display(res.latex);
+      if (res.kind === 'solve') {
+        var dims = res.dims || Units.zeroDims();
+        var lhs = Latex.nameTex(res.varName || 'x');
+        if (res.complexPair) {
+          var re = Latex.valueTex(Units.formatQuantity({ v: res.complexPair.re, d: dims }).text);
+          var im = Latex.valueTex(Units.formatQuantity({ v: Math.abs(res.complexPair.im), d: dims }).text);
+          return Latex.display(lhs + ' = ' + re + ' \\pm ' + im + '\\,i');
+        }
+        return Latex.display(lhs + ' = ' + (res.roots || []).map(function (q) {
+          return Latex.valueTex(Units.formatQuantity(q).text);
+        }).join(',\\ '));
+      }
+      if (res.kind === 'formula') {
+        return Latex.display(Latex.exprTex(expr) + ' = ' + Latex.exprTex(res.text));
+      }
+      return Latex.calcTex(expr, res.text);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function copyLatex(btn) {
+    var text = btn.getAttribute('data-latex') || '';
+    if (!text) return;
+    function done() {
+      btn.classList.add('copied');
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.classList.remove('copied'); btn.textContent = 'LaTeX'; }, 1400);
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'readonly');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+  }
+
   function exprHtml(expr) {
     return esc(expr).replace(REF_RE, function (whole, a, b) {
       return refChip(b ? a + '.' + b : a);
@@ -576,6 +756,7 @@
       '<button type="button" class="cell-ref" data-act="use-ref" data-id="' + esc(item.id) +
       '" title="Insert @' + esc(item.id) + ' into the cell box">@' + esc(item.id) + '</button>' +
       '<button type="button" data-act="edit-cell" data-id="' + esc(item.id) + '">edit</button>' +
+      latexBtn(latexForResult(item.cell, res)) +
       '</span></div>';
     if (res.ok) {
       if (res.latex) {
@@ -985,6 +1166,18 @@
   // pN/nm and a column that mixes units is refused.
   var DATA_MIN_ROWS = 3;
 
+  // The models /fit accepts, and the names people actually type for them.
+  var FIT_NAMES = {
+    line: 'line', linear: 'line', straight: 'line',
+    exp: 'exp', exponential: 'exp', decay: 'exp',
+    gauss: 'gauss', gaussian: 'gauss', bell: 'gauss',
+    power: 'power', pow: 'power', law: 'power'
+  };
+
+  function fitKind(word) {
+    return FIT_NAMES[String(word || '').toLowerCase()] || null;
+  }
+
   function dataRow(line, env) {
     var raw = String(line).trim();
     if (!/^[+-]?[.\d]/.test(raw)) return null;
@@ -1032,8 +1225,24 @@
       }
       var run = dataRun(lines, i, thread);
       if (run) {
-        segments.push(run.segment);
+        var seg = run.segment;
         i = run.next;
+        // "/fit exp" on the line after the numbers asks for a curve instead of a
+        // straight line. The directive belongs to the block above it, so it is
+        // read here rather than becoming prose.
+        var dir = i < lines.length ? /^\s*\/fit\s+(\S+)\s*$/.exec(lines[i]) : null;
+        if (dir) {
+          var kind = fitKind(dir[1]);
+          if (kind) seg.fit = kind;
+          else seg.fitError = '"' + dir[1] + '" is not a model this box fits: use /fit line, /fit exp, /fit gauss or /fit power';
+          i++;
+        }
+        segments.push(seg);
+        continue;
+      }
+      if (/^\s*\/fit\b/.test(line)) {
+        pushText(segments, 'a /fit line goes on the line after the numbers it fits.');
+        i++;
         continue;
       }
       splitPlotLine(line, segments);
@@ -1162,6 +1371,7 @@
     return {
       ok: true,
       expr: cmd.expr,
+      resolved: expanded,
       from: cmd.from,
       to: cmd.to,
       samples: samples,
@@ -1253,15 +1463,15 @@
     if (plot.error) {
       return '<div class="plot plot-err">' + cap + '<div class="plot-msg">' + esc(plot.error) + '</div></div>';
     }
-    return '<div class="plot">' + cap + plotSvg(plot, height) + '</div>';
+    return '<div class="plot">' + cap + blockTools(Latex.plotTex(plot)) + plotSvg(plot, height) + '</div>';
   }
 
   /* ------------------------------------------------------------ data blocks */
 
   function fmtQuant(q) { return Units.formatQuantity(q).text; }
 
-  // The summary a column earns: where it sits, how wide it is, and, for two
-  // columns, the straight line through them.
+  // The summary a column earns: where it sits, how wide it is, and the curve
+  // through two columns: a straight line unless the block asked for a model.
   // A seeded data block carries its text, not its parsed rows, so the numbers in
   // the demo are the numbers the parser reads.
   function ensureData(seg) {
@@ -1295,7 +1505,8 @@
     for (var c = 0; c < seg.cols; c++) {
       cols.push(seg.rows.map(function (r) { return r[c]; }));
     }
-    var out = { lines: [], fit: null, err: null };
+    var out = { lines: [], fit: null, model: null, scales: null, eqTex: null, err: null };
+    if (seg.fitError) { out.err = seg.fitError; return out; }
     try {
       cols.forEach(function (col, i) {
         var st = Mathx.summarize(col);
@@ -1305,27 +1516,69 @@
         out.lines.push(label + 'median ' + fmtQuant(st.median) + ' · range ' + fmtQuant(st.min) +
           ' to ' + fmtQuant(st.max));
       });
-      if (seg.cols > 1) {
+      if (seg.cols < 2) {
+        if (seg.fit) out.err = 'a /fit needs two columns: put x and y on each line, separated by a comma or a tab';
+        return out;
+      }
+      // A slope is read against the two columns it came from, so its unit is
+      // said as "the y unit per the x unit" rather than whatever the SI
+      // formatter would pick for the combination. The unit is chosen from the
+      // largest value in the column, the way the column itself reads.
+      var biggest = function (col) {
+        return col.reduce(function (a, b) { return Math.abs(b.v) > Math.abs(a.v) ? b : a; });
+      };
+      var xScale = columnUnit(biggest(cols[0]));
+      var yScale = columnUnit(biggest(cols[1]));
+      var fx = xScale.factor || 1;
+      var fy = yScale.factor || 1;
+      var yLab = yScale.label || '';
+      var xLab = xScale.label || '';
+      var kind = seg.fit || 'line';
+
+      if (kind === 'line') {
         var fit = Mathx.fit(cols[0], cols[1]);
         out.fit = fit;
-        // A slope is read against the two columns it came from, so its unit is
-        // said as "the y unit per the x unit" rather than whatever the SI
-        // formatter would pick for the combination.
-        // The unit is chosen from the largest value in the column, the way the
-        // column itself reads.
-        var biggest = function (col) {
-          return col.reduce(function (a, b) { return Math.abs(b.v) > Math.abs(a.v) ? b : a; });
-        };
-        var xScale = columnUnit(biggest(cols[0]));
-        var yScale = columnUnit(biggest(cols[1]));
-        var fx = xScale.factor || 1;
-        var fy = yScale.factor || 1;
-        var yLab = yScale.label || '';
-        var xLab = xScale.label || '';
+        out.scales = { fx: fx, fy: fy, xLab: xLab, yLab: yLab };
         var slopeShown = Units.fmtNumber(fit.slope.v * fx / fy) + (yLab ? ' ' + yLab : '') + (xLab ? ' per ' + xLab : '');
         var interShown = Units.fmtNumber(fit.intercept.v / fy) + (yLab ? ' ' + yLab : '');
         out.lines.push('line y = a + b·x · b = ' + slopeShown + ' · a = ' + interShown +
           ' · r² = ' + Units.fmtNumber(fit.r2));
+        out.eqTex = 'y = ' + Latex.valueTex(interShown) + ' + ' + Latex.valueTex(slopeShown) + '\\,x';
+        return out;
+      }
+
+      var xs = cols[0].map(function (q) { return q.v / fx; });
+      var ys = cols[1].map(function (q) { return q.v / fy; });
+      var mf = Mathx.modelFit(xs, ys, kind);
+      out.model = mf;
+      out.scales = { fx: fx, fy: fy, xLab: xLab, yLab: yLab };
+      var names = { exp: ['A', 'τ', 'C'], gauss: ['A', 'μ', 'σ', 'C'], power: ['A', 'b'] }[kind];
+      var bVal = kind === 'power' ? mf.values[1] : 0;
+      var unitOf = function (i) {
+        if (kind === 'exp') return i === 1 ? xLab : yLab;
+        if (kind === 'gauss') return (i === 1 || i === 2) ? xLab : yLab;
+        if (kind === 'power') return i === 0 ? (yLab ? yLab + (xLab ? '·' + xLab + '^' + Units.fmtNumber(-bVal) : '') : '') : '';
+        return yLab;
+      };
+      var shown = function (i) {
+        return Units.fmtPair(mf.values[i], mf.errors[i] || 0) + (unitOf(i) ? ' ' + unitOf(i) : '');
+      };
+      var head;
+      if (kind === 'exp') head = 'exponential fit · y = A·exp(-(x - ' + Units.fmtNumber(mf.x0) + ')/τ) + C';
+      else if (kind === 'gauss') head = 'gaussian fit · y = A·exp(-(x - μ)²/2σ²) + C';
+      else head = 'power law fit · y = A·x^b';
+      out.lines.push(head + ' · ' + mf.n + ' rows, ' + mf.p + ' parameters');
+      out.lines.push(mf.values.map(function (_v, i) { return names[i] + ' = ' + shown(i); }).join(' · '));
+      out.lines.push('r² = ' + Units.fmtNumber(mf.r2) + (mf.note ? ' · ' + mf.note : ''));
+
+      var tex = function (i) { return Latex.valueTex(shown(i)); };
+      if (kind === 'exp') {
+        out.eqTex = 'y = ' + tex(0) + '\\exp\\left(-\\frac{x - ' +
+          Latex.valueTex(Units.fmtNumber(mf.x0) + (xLab ? ' ' + xLab : '')) + '}{' + tex(1) + '}\\right) + ' + tex(2);
+      } else if (kind === 'gauss') {
+        out.eqTex = 'y = ' + tex(0) + '\\exp\\left(-\\frac{(x - ' + tex(1) + ')^2}{2\\left(' + tex(2) + '\\right)^2}\\right) + ' + tex(3);
+      } else {
+        out.eqTex = 'y = ' + tex(0) + '\\,x^{' + tex(1) + '}';
       }
     } catch (err) {
       out.err = err && err.message ? err.message : String(err);
@@ -1334,8 +1587,10 @@
   }
 
   // Points, and the fit through them when there is one.
-  function dataSvg(seg, fit, height) {
+  function dataSvg(seg, stats, height) {
     if (!seg) return '';
+    var fit = stats && stats.fit;
+    var model = stats && stats.model;
     ensureData(seg);
     if (!seg.rows || !seg.rows.length) return '';
     var H = height || 150;
@@ -1397,6 +1652,22 @@
       out += '<line class="data-fit" x1="' + sx(xMin).toFixed(1) + '" y1="' + sy(y1).toFixed(1) +
         '" x2="' + sx(xMax).toFixed(1) + '" y2="' + sy(y2).toFixed(1) + '"/>';
     }
+    // A model fit is drawn as the curve itself, sampled across the data, so a
+    // gaussian or a decay is visible as the shape it is rather than as a line
+    // that does not follow the points.
+    if (model && stats.scales) {
+      var path = '';
+      var pen = false;
+      var span = yMax - yMin;
+      for (var k = 0; k <= 140; k++) {
+        var xv = xMin + (xMax - xMin) * (k / 140);
+        var yv = model.fn(xv / stats.scales.fx) * stats.scales.fy;
+        if (!isFinite(yv) || yv < yMin - span || yv > yMax + span) { pen = false; continue; }
+        path += (pen ? 'L' : 'M') + sx(xv).toFixed(1) + ' ' + sy(yv).toFixed(1) + ' ';
+        pen = true;
+      }
+      if (path) out += '<path class="data-curve" d="' + path.trim() + '"/>';
+    }
     seg.rows.forEach(function (r, k) {
       var x = seg.cols > 1 ? r[0].v : k + 1;
       var y = r[seg.cols - 1].v;
@@ -1410,12 +1681,15 @@
   function dataHtml(seg, height) {
     ensureData(seg);
     var stats = dataStats(seg);
-    var cap = '<div class="data-cap">data · ' + seg.rows.length + ' rows' + (seg.cols > 1 ? ' · two columns' : '') + '</div>';
+    var cap = '<div class="data-cap">data · ' + seg.rows.length + ' rows' +
+      (seg.cols > 1 ? ' · two columns' : '') +
+      (seg.fit ? ' · /fit ' + seg.fit : '') + '</div>';
     if (stats.err) {
       return '<div class="data data-err">' + cap + '<div class="data-msg">' + esc(stats.err) + '</div></div>';
     }
     var body = stats.lines.map(function (l) { return '<div class="data-line">' + esc(l) + '</div>'; }).join('');
-    return '<div class="data">' + cap + dataSvg(seg, stats.fit, height) + body + '</div>';
+    var tex = Latex.dataTex(seg, { eqTex: stats.eqTex });
+    return '<div class="data">' + cap + blockTools(tex) + dataSvg(seg, stats, height) + body + '</div>';
   }
 
   // A posted calculation keeps the value it was posted with. If it points at a
@@ -1431,6 +1705,11 @@
       ev.text = res.text;
       if (res.latex) ev.latex = res.latex;
       if (res.extras && res.extras.length) ev.extras = res.extras;
+      if (res.kind) ev.kind = res.kind;
+      if (res.roots) ev.roots = res.roots;
+      if (res.dims) ev.dims = res.dims;
+      if (res.complexPair) ev.complexPair = res.complexPair;
+      if (res.varName) ev.varName = res.varName;
     } else {
       ev.error = res.error + (res.hint ? ' ' + res.hint : '');
     }
@@ -1457,6 +1736,7 @@
       out += '</div>';
     }
     if (ev.ok) out += extraLines(ev.extras);
+    if (ev.ok) out += blockTools(latexForResult(ev.expr, ev));
     out += '</div>';
     return out;
   }
@@ -1548,7 +1828,7 @@
           if (res.extras && res.extras.length) ev.extras = res.extras;
           return ev;
         }
-        if (seg.type === 'data') return { type: 'data', rows: seg.rows, cols: seg.cols };
+        if (seg.type === 'data') return { type: 'data', rows: seg.rows, cols: seg.cols, fit: seg.fit, fitError: seg.fitError };
         var plot = plotSamples(seg, thread);
         return plot.ok
           ? { type: 'plot', expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
@@ -1723,7 +2003,9 @@
         ['three or more lines of numbers', 'Becomes a data block: n, mean, sample sd, sem, median and range, with the points drawn.'],
         ['two columns, comma or tab', 'Also a least-squares line: slope, intercept and r squared, with units.'],
         ['0.041, 1.2', 'Columns are separated by a comma or a tab. Each value may carry a unit.'],
-        ['one column', 'The values are plotted against their row number.']
+        ['one column', 'The values are plotted against their row number.'],
+        ['/fit exp', 'On the line after the numbers: fits an exponential instead of a straight line.'],
+        ['/fit gauss   /fit power   /fit line', 'The other models. Each parameter comes back with its uncertainty, and r squared with them.']
       ]
     },
     {
@@ -1744,6 +2026,48 @@
         ['@t1.F_ceiling', 'Thread t1 current definition of that name.'],
         ['Reply', 'A reply to a cell pins the value it was about, and shows both values if the cell later changes.'],
         ['Documents tab', 'A thread can hold notes that quote cells, and the quotes stay live.']
+      ]
+    },
+    {
+      title: 'Measured values and their errors',
+      rows: [
+        ['1.234(5) mm', 'A measured value: 1.234 ± 0.005 mm, the error counted in the last written digit.'],
+        ['1.234 mm +/- 0.005 mm', 'The same thing written out. The unit goes on both sides, or write 1.234(5) mm.'],
+        ['d / t', 'The error propagates through + - * / and powers, and through sqrt, sin, cos, exp, ln.'],
+        ['v -> µm/s', 'A conversion converts the error with the value.'],
+        ['(4.28 ± 0.02)e-21 J', 'How a small value with an error is written back to you.'],
+        ['2^(1.0(1))', 'Refused: an exponent with an error. Give the exponent as an exact number.'],
+        ['1.23 +/- 0.04 m', 'Refused: the value has no unit and the error does. Say 1.23(4) m or 1.23 m +/- 0.04 m.']
+      ]
+    },
+    {
+      title: 'Fitting a model',
+      rows: [
+        ['/fit exp', 'y = A·exp(-(x - x0)/τ) + C, for a decay or a rise with a baseline.'],
+        ['/fit gauss', 'y = A·exp(-(x - µ)²/2σ²) + C, for a peak. Four parameters, so four rows at least.'],
+        ['/fit power', 'y = A·x^b, for a scaling. Needs every x and y positive.'],
+        ['A = 3.00 ± 0.02 mV · τ = 0.356 ± 0.009 µs', 'Each parameter with the uncertainty from the fit, not typed in.'],
+        ['r² = 0.9997', 'The fit quality, with the number of rows and parameters beside it.'],
+        ['not enough rows', 'A fit with as many parameters as rows reports the values and says no errors can be given.']
+      ]
+    },
+    {
+      title: 'Solving',
+      rows: [
+        ['solve(x^2 - 3*x + 2 = 0, x)', 'Both roots: 1 and 2.'],
+        ['solve(0.5*k*x^2 = 2 mJ, x)', 'With k defined above: the variable takes the units the equation requires, and both roots come back in mm.'],
+        ['solve(exp(-x/2) = 0.3, x)', 'No formula, so the box scans for a sign change and bisects, and says it did.'],
+        ['solve(x^2 + 1 = 0, x)', 'No real roots: the complex pair is reported rather than an empty answer.'],
+        ['route: exact / numerical', 'Every answer says which way it was obtained, so a numerical root is never passed off as an exact one.']
+      ]
+    },
+    {
+      title: 'LaTeX out',
+      rows: [
+        ['LaTeX on any block', 'Copies the formula and the value, ready to paste into Overleaf.'],
+        ['LaTeX on a chart', 'A pgfplots axis with the same expression, range and axis unit.'],
+        ['LaTeX on a data block', 'The columns as a table, with the fit as an equation underneath.'],
+        ['LaTeX on a solved equation', 'x = 4.472 mm, as display math.']
       ]
     },
     {
@@ -1789,9 +2113,10 @@
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert]');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex]');
     if (!target) return;
 
+    if (target.hasAttribute('data-latex')) { copyLatex(target); return; }
     if (target.id === 'help-open') { openHelp(); return; }
     if (target.id === 'help-close') { closeHelp(); return; }
     if (target.id === 'palette-close') { togglePalette(false); return; }
@@ -1961,6 +2286,18 @@
     debug: { lastBox: function () { return lastBox ? (lastBox.id || lastBox.className) : 'none'; } },
     palette: { data: PALETTE, render: renderPalette, insert: insertAtCursor, toggle: togglePalette },
     data: { stats: dataStats, parse: dataRow },
+    latex: {
+      expr: function (src) { return Latex.exprTex(src); },
+      calc: function (expr, text) { return Latex.calcTex(expr, text); },
+      plot: function (plot) { return Latex.plotTex(plot); },
+      data: function (seg, info) { return Latex.dataTex(seg, info); },
+      forCell: function (threadId, handle) {
+        var t = threadById(threadId);
+        var it = t ? itemById(t, handle) : null;
+        if (!it || !it.cell) return '';
+        return latexForResult(it.cell, computeCell(t, it.id));
+      }
+    },
     composer: {
       parse: parseMessage,
       evaluate: function (expr) { return evalComposerExpr(expr, activeThread()); },

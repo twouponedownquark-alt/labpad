@@ -15,9 +15,13 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 - **Calculus in the box.** `diff(<expr>, x)` returns the derivative exactly, as a formula; `diff(<expr>, x, <value>)` gives the slope at a point; `int(<expr>, x, <a>, <b>)` is a definite integral and `int(<expr>, x)` an antiderivative when one exists. Units carry through both.
 - **Matrices and vectors.** `[[1,2],[3,4]]` comes back drawn, with its determinant and eigenvalues; `det()` and `eig()` work on their own; a complex pair is reported as `0 ± 1i`.
 - **A pasted column of numbers.** Three or more lines become a data block: count, mean, sample sd, sem, median, range and the points drawn. Two columns, comma or tab separated, also get a least-squares line with slope, intercept and r squared in the columns' own units.
+- **Errors on measured values.** `1.234(5) mm` or `1.234 mm +/- 0.005 mm` is a value with an error, and the error propagates through the arithmetic, through functions and through a conversion: `d / t` comes back as `574 ± 8 µm·s^-1`.
+- **Fits that are not straight lines.** `/fit exp`, `/fit gauss` and `/fit power` on the line after a pasted column: every parameter with its uncertainty, r squared, and the curve drawn through the points.
+- **Solving.** `solve(x^2 - 3*x + 2 = 0, x)` gives the roots, exact where a formula exists and numerical where it does not, and says which route it took. Units are worked out from the equation.
+- **LaTeX out.** Every block with a result has a **LaTeX** button: the formula and its value, a chart as a pgfplots axis, a column as a table with the fit under it, a solved equation as display math.
 - **A symbol palette.** Greek letters, operators, units and functions, insertable at the caret of whichever box you are typing in. Greek letters are ordinary names: `α = 0.1 1/K` works.
 - **A help panel.** Every command and its syntax, reachable from **Help** or by typing `/help`, generated from the same table the palette uses.
-- **Threads and replies.** Eight seeded threads, one level of replies, a new thread button.
+- **Threads and replies.** Eleven seeded threads, one level of replies, a new thread button.
 - **LaTeX in messages.** Inline `$k_B T$` and display `$$...$$`, rendered with KaTeX.
 - **Compute cells.** Unit-aware expressions evaluated in reading order, so a cell can use any name defined above it in the thread.
 - **Point at one exact cell.** Every cell carries a handle (`@m9`). Any cell can use it, and it means *that* cell, even if the same name is redefined further down the thread.
@@ -33,6 +37,12 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 ![A matrix, its determinant and its eigenvalues](matrix.png)
 
 ![A pasted column: mean, spread and a fit](data.png)
+
+![A gaussian fitted to a pasted spectrum, with the uncertainty on every parameter](fit.png)
+
+![A measured value carrying its error through the arithmetic](uncertainty.png)
+
+![One equation, solved exactly, with the route named](solve.png)
 
 ![Documents](docs.png)
 

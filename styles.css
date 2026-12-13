@@ -396,7 +396,8 @@ button.primary:hover { background: #2a54b8; }
 .data-cap { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
 .data-svg { display: block; width: 100%; height: auto; max-width: 360px; }
 .data-svg .data-dot { fill: var(--accent); }
-.data-svg .data-fit { stroke: var(--err); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.data-svg .data-fit { stroke: var(--err); stroke-width: 1.4; stroke-dasharray: 4 3; fill: none; }
+.data-svg .data-curve { stroke: var(--err); stroke-width: 1.6; fill: none; }
 .data-line { font-family: var(--mono); font-size: 12px; color: var(--ink); margin-top: 3px; overflow-wrap: anywhere; }
 .data-err { border-color: #e7c3be; background: var(--err-soft); }
 .data-err .data-msg { color: var(--err); font-family: var(--mono); font-size: 12.5px; padding: 4px 0 2px; }
@@ -415,4 +416,23 @@ button.primary:hover { background: #2a54b8; }
   .help-table td.k { width: 46%; }
   .data-svg { max-width: 100%; }
   .cell-extra { padding-left: 10px; }
+}
+
+/* LaTeX export: one small button on every block that carries a result */
+.block-tools { display: flex; justify-content: flex-end; margin: 2px 0 0; }
+.latex-btn {
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  border-radius: 5px;
+  padding: 1px 6px;
+  line-height: 1.5;
+}
+.latex-btn:hover { color: var(--accent); border-color: var(--accent); }
+.latex-btn.copied { color: #1d6f42; border-color: #1d6f42; background: #eefaf2; }
+@media (max-width: 860px) {
+  .latex-btn { font-size: 11px; padding: 2px 8px; }
 }

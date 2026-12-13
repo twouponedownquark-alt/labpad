@@ -105,7 +105,130 @@ in (`b = 3 µN·m^-1 per µm`), with the line drawn through the points.
 A column that mixes units is refused, with the row that disagrees. Fewer than
 three lines is prose, not data.
 
-## 5. Constants, units and names
+## 5. Measured values and their errors
+
+A number measured on a bench has an error, and writing that error by hand is
+where an afternoon goes. Write the error into the number and the arithmetic
+carries it.
+
+| written | means |
+| --- | --- |
+| `1.234(5) mm` | 1.234 ± 0.005 mm: the error counted in the last written digit |
+| `1.234 mm +/- 0.005 mm` | the same thing, written out. The unit goes on both sides |
+| `(1.234 +/- 0.005) mm` | also the same, with the unit applied to the bracket |
+| `1.23e-5(4) m` | (1.23 ± 0.04)e-5 m |
+
+The error propagates through `+ - * /`, through powers with an exact exponent,
+and through `sqrt`, `sin`, `cos`, `tan`, `exp`, `ln`, `log10` and `abs`. Addition
+and subtraction add the absolute errors in quadrature; multiplication, division
+and powers add the relative errors in quadrature. That is the first-order rule a
+lab notebook applies by hand.
+
+```
+= d = 1.234(5) mm         ->  1.234 ± 0.005 mm
+= t = 2.15(3) s           ->  2.15 ± 0.03 s
+= v = d / t               ->  574 ± 8 µm·s^-1
+= v -> µm/s               ->  574 ± 8 µm/s
+```
+
+A conversion converts the error with the value, so `-> µm/s` moves both numbers
+and nothing has to be recomputed.
+
+How the result is written: the error keeps two digits when it starts with a 1,
+otherwise one, and the value is rounded to the same place. A number far from 1
+comes back as `(4.28 ± 0.02)e-21 J`.
+
+Refused, with the reason:
+
+| input | what happens |
+| --- | --- |
+| `2^(1.0(1))` | an exponent with an error is not supported; give an exact exponent |
+| `1.23 +/- 0.04 m` | the value has no unit and the error does; write `1.23(4) m` or `1.23 m +/- 0.04 m` |
+| `1.23(4) m +/- 0.04 m` | the value already carries an error; write the value once |
+
+`2(3+1)` is still 8. A bracket after a number only means an error when the
+number was written with a decimal point or an exponent.
+
+## 6. Fitting a model
+
+Paste two columns and the block gets a straight line by default. Put `/fit` on
+the line after the numbers to ask for something else.
+
+| command | model |
+| --- | --- |
+| `/fit line` | y = a + b·x |
+| `/fit exp` | y = A·exp(-(x - x0)/τ) + C, with x0 the first x |
+| `/fit gauss` | y = A·exp(-(x - µ)²/2σ²) + C |
+| `/fit power` | y = A·x^b, for positive x and y |
+
+Every parameter comes back with the uncertainty the fit gives it, and r² comes
+with them:
+
+```
+exponential fit · y = A·exp(-(x - 0)/τ) + C · 10 rows, 3 parameters
+A = 1.200 ± 0.012 V · τ = 3.5 ± 0.1 µs · C = 0.039 ± 0.012 V
+r² = 0.9995
+```
+
+The fit is Levenberg-Marquardt on a numerical Jacobian, and the parameter errors
+come from the covariance matrix, σ²(JᵀJ)⁻¹ with σ² the residual variance. Two
+cases are said out loud instead of being papered over:
+
+- as many parameters as rows: the values are given and the block says no errors
+  can be estimated from that many rows.
+- parameters that cannot be separated from the data: the block says so rather
+  than printing a confident zero.
+
+A power law with a non-positive x or y is refused by row number, because the
+log-log starting guess does not exist there.
+
+## 7. Solving
+
+`solve(equation, x)` returns the real roots of one equation in one variable.
+
+```
+= solve(x^2 - 3*x + 2 = 0, x)      ->  x = 1, 2
+= solve(2*x + 5 = 11, x)           ->  x = 3
+= solve(0.5*k*x^2 = 2 mJ, x)       ->  x = -4.472 mm, 4.472 mm     (k = 200 N/m above)
+= solve(exp(-x/2) = 0.3, x)        ->  x = 2.408
+= solve(x^2 + 1 = 0, x)            ->  no real roots · the pair is 0 ± 1i
+```
+
+Every answer says which route it took:
+
+- `route: exact: a straight line, solved by dividing`
+- `route: exact: a quadratic, solved with the formula`
+- `route: numerical: the expression changes sign, and each crossing was bisected`
+
+An exact answer is checked before it is reported: the shape has to hold at two
+scales and the roots have to agree with the crossings the numerical scan found,
+so a curve that merely looks like a parabola over a narrow window is not handed
+a formula. A numerical answer lists the crossings nearest zero, and says when
+there are more than it shows.
+
+Units are worked out from the equation. A term without `x` fixes the scale, and
+every other term follows: in `0.5*k*x^2 = 2 mJ` the energy fixes x in metres, so
+the roots come back in millimetres. If the two sides cannot be made to agree, the
+error says to give the variable its unit in a cell above.
+
+## 8. LaTeX out
+
+Every block that carries a result has a **LaTeX** button: a cell, a posted
+calculation, a chart, a pasted column with its fit. It copies text ready for
+Overleaf.
+
+| block | what comes out |
+| --- | --- |
+| a calculation | the formula as typed and the value with its unit, `F_{\mathrm{ceiling}} = \frac{\Delta G}{step} = 10.38\ \mathrm{pN}` |
+| a chart | a `tikzpicture` with one `axis`: the same expression, `domain=0:8`, `trig format=rad`, and the axis unit as the label |
+| a data block | a `tabular` of the columns with the unit named in the header, and the fit as an `equation*` under it |
+| a solved equation | `x = -4.472\ \mathrm{mm},\ 4.472\ \mathrm{mm}` as display math |
+| a matrix or an eigen result | the `pmatrix` the box already draws with |
+
+An error with the value goes out as `1.23 \pm 0.04`, and a small number as
+`4.28\times10^{-21}`.
+
+## 9. Constants, units and names
 
 Built in, as SI quantities, so they carry their units through the arithmetic:
 
@@ -122,7 +245,7 @@ min h day Å bar atm Torr cal eV Da`. Any SI prefix works on any of them: `nm`,
 Greek letters are ordinary names. `alpha = 0.1 1/K` and `α = 0.1 1/K` are the
 same cell, and either can be used below it.
 
-## 6. The cell box, references and documents
+## 10. The cell box, references and documents
 
 | you type | you get |
 | --- | --- |
@@ -135,7 +258,7 @@ A reply to a cell pins the value it was about (`pinned to @m9 10.38 pN`) and
 shows both values if the cell later changes. Each thread has a Documents tab:
 notes that can quote cells with `@m9`, and the quotes stay live.
 
-## 7. Errors, and what they mean
+## 11. Errors, and what they mean
 
 | message | meaning |
 | --- | --- |
@@ -150,7 +273,7 @@ notes that can quote cells with `@m9`, and the quotes stay live.
 | `the values in a column must have the same units: row 3 is ...` | a mixed data column |
 | `the integrand is not finite at x = ...` | a singularity inside the limits |
 
-## 8. What this version does not do
+## 12. What this version does not do
 
 - A matrix cannot be stored in a cell name (`M = [[1,2],[3,4]]`); write it where
   it is used.
@@ -162,3 +285,13 @@ notes that can quote cells with `@m9`, and the quotes stay live.
 - Integrals are in one variable, over one interval.
 - No accounts, no server: a thread lives in this browser's local storage, so it
   does not follow you to another device.
+- Uncertainties are first order: no Monte Carlo, no asymmetric errors, and no
+  correlations between two columns that came from the same measurement.
+- A column of values that each carry an error is summarised unweighted; the
+  weighted mean is not computed.
+- Fits are unweighted least squares: an error bar per point is not used as a
+  weight.
+- `solve()` handles one equation in one variable, and reports real roots. A
+  complex pair is reported only when the equation is a quadratic.
+- LaTeX export writes the formula, not the whole document: no preamble, no
+  `\documentclass`.

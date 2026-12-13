@@ -211,6 +211,19 @@
     return s;
   }
 
+  // A value written as 1.23(4) carries its error in the last written place:
+  // 1.23(4) is 1.23 +/- 0.04, 1.234(12) is 1.234 +/- 0.012, 1.23e-5(4) is
+  // (1.23 +/- 0.04)e-5. Only a number written with a decimal point or an
+  // exponent takes this reading, so 2(3+1) is still 2 times 4.
+  function uncertaintyFromDigits(numText, digits) {
+    var ePart = /[eE]([+-]?\d+)$/.exec(numText);
+    var exp = ePart ? parseInt(ePart[1], 10) : 0;
+    var mant = numText.replace(/[eE][+-]?\d+$/, '');
+    var dot = mant.indexOf('.');
+    var decimals = dot < 0 ? 0 : mant.length - dot - 1;
+    return parseInt(digits, 10) * Math.pow(10, exp - decimals);
+  }
+
   function tokenize(src) {
     var s = normalize(src);
     var tokens = [];
@@ -224,9 +237,24 @@
       if (c === ' ' || c === '\t' || c === '\n' || c === '\u00a0') { i++; continue; }
       var rest = s.slice(i);
       var m = NUM.exec(rest);
-      if (m) { tokens.push({ type: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
+      if (m) {
+        var tok = { type: 'num', v: parseFloat(m[0]) };
+        var um = /^\((\d+)\)/.exec(rest.slice(m[0].length));
+        if (um && /[.eE]/.test(m[0])) {
+          tok.u = uncertaintyFromDigits(m[0], um[1]);
+          i += m[0].length + um[0].length;
+          tokens.push(tok);
+          continue;
+        }
+        tokens.push(tok);
+        i += m[0].length;
+        continue;
+      }
       m = ID.exec(rest);
       if (m) { tokens.push({ type: 'id', name: m[0], v: m[0] }); i += m[0].length; continue; }
+      // 1.23 +/- 0.04 is a measured value: the error is written out instead of
+      // being counted in the last digit.
+      if (c === '+' && rest.slice(0, 3) === '+/-') { tokens.push({ type: 'op', v: '+-' }); i += 3; continue; }
       if ('+-*/^(),='.indexOf(c) >= 0) { tokens.push({ type: 'op', v: c }); i++; continue; }
       throw new Error('unexpected character "' + c + '"');
     }
@@ -243,13 +271,43 @@
   Parser.prototype.peek = function () { return this.t[this.i]; };
   Parser.prototype.next = function () { return this.t[this.i++]; };
 
-  function mulDiv(a, b, op) {
-    if (op === '*') return { v: a.v * b.v, d: dimAdd(a.d, b.d, 1) };
-    if (b.v === 0) throw new Error('division by zero');
-    return { v: a.v / b.v, d: dimAdd(a.d, b.d, -1) };
+  /* ---------- uncertainty ----------
+   * A measured value is { v, d, u }: v in SI as always, u its absolute standard
+   * uncertainty in the same SI units, absent when the number is exact. Every
+   * operator carries u through to first order, which is the arithmetic a lab
+   * notebook does by hand and the reason people open Python instead.
+   */
+  function hasU(q) { return !!q && typeof q.u === 'number' && isFinite(q.u) && q.u > 0; }
+
+  function uOf(q) { return hasU(q) ? q.u : 0; }
+
+  function withU(q, u) {
+    if (u > 0 && isFinite(u)) q.u = u;
+    return q;
   }
 
-  function parseExpr(P) {
+  function quad2(a, b) { return Math.sqrt(a * a + b * b); }
+
+  function mulDiv(a, b, op) {
+    var v, d;
+    if (op === '*') { v = a.v * b.v; d = dimAdd(a.d, b.d, 1); }
+    else {
+      if (b.v === 0) throw new Error('division by zero');
+      v = a.v / b.v;
+      d = dimAdd(a.d, b.d, -1);
+    }
+    var q = { v: v, d: d };
+    if (hasU(a) || hasU(b)) {
+      if (op === '*') {
+        withU(q, quad2(uOf(a) * Math.abs(b.v), uOf(b) * Math.abs(a.v)));
+      } else {
+        withU(q, quad2(uOf(a) / Math.abs(b.v), uOf(b) * Math.abs(a.v) / (b.v * b.v)));
+      }
+    }
+    return q;
+  }
+
+  function parseAddSub(P) {
     var left = parseTerm(P);
     for (;;) {
       var t = P.peek();
@@ -260,7 +318,28 @@
         throw new Error('cannot ' + (t.v === '+' ? 'add' : 'subtract') + ' ' +
           unitLabel(left.d) + ' and ' + unitLabel(right.d));
       }
-      left = { v: t.v === '+' ? left.v + right.v : left.v - right.v, d: left.d };
+      var q = { v: t.v === '+' ? left.v + right.v : left.v - right.v, d: left.d };
+      if (hasU(left) || hasU(right)) withU(q, quad2(uOf(left), uOf(right)));
+      left = q;
+    }
+    return left;
+  }
+
+  // A measured value written out: 1.23 +/- 0.04. It binds loosest, so the
+  // expression on either side is read first.
+  function parseExpr(P) {
+    var left = parseAddSub(P);
+    if (P.peek() && P.peek().v === '+-') {
+      P.next();
+      var right = parseAddSub(P);
+      if (hasU(left)) throw new Error('the value before "+/-" already has an error; write the value once');
+      if (hasU(right)) throw new Error('the error after "+/-" cannot carry an error of its own');
+      if (!dimEq(left.d, right.d)) {
+        throw new Error('the value and its error must have the same units: ' + unitLabel(left.d) + ' and ' +
+          unitLabel(right.d) + '. Put the unit on both sides (1.23 m +/- 0.04 m), or write 1.23(4) m.');
+      }
+      if (right.v < 0) throw new Error('an error cannot be negative');
+      return withU({ v: left.v, d: left.d }, Math.abs(right.v));
     }
     return left;
   }
@@ -299,7 +378,7 @@
     if (t && (t.v === '-' || t.v === '+')) {
       P.next();
       var q = parseUnary(P);
-      return t.v === '-' ? { v: -q.v, d: q.d } : q;
+      return t.v === '-' ? withU({ v: -q.v, d: q.d }, uOf(q)) : q;
     }
     return parsePower(P);
   }
@@ -310,8 +389,14 @@
       P.next();
       var ex = parseUnary(P);
       if (!dimIsEmpty(ex.d)) throw new Error('an exponent must be dimensionless, got ' + unitLabel(ex.d));
+      if (hasU(ex)) throw new Error('an exponent with an error is not supported: give the exponent as an exact number');
       if (Math.abs(base.v) === 0 && ex.v <= 0) throw new Error('0 raised to a non-positive power');
-      return { v: Math.pow(base.v, ex.v), d: dimScale(base.d, ex.v) };
+      var q = { v: Math.pow(base.v, ex.v), d: dimScale(base.d, ex.v) };
+      if (hasU(base)) {
+        var rel = base.v !== 0 ? base.u / Math.abs(base.v) : 0;
+        withU(q, Math.abs(q.v) * Math.abs(ex.v) * rel);
+      }
+      return q;
     }
     return base;
   }
@@ -319,7 +404,7 @@
   function parsePrimary(P) {
     var t = P.next();
     if (!t) throw new Error('the expression ends too early');
-    if (t.type === 'num') return { v: t.v, d: zeroDims() };
+    if (t.type === 'num') return withU({ v: t.v, d: zeroDims() }, t.u || 0);
     if (t.v === '(') {
       var inner = parseExpr(P);
       var close = P.next();
@@ -367,15 +452,34 @@
             throw new Error('sqrt() needs even unit exponents, got ' + unitLabel(a.d));
           }
         }
-        return { v: Math.sqrt(a.v), d: dimScale(a.d, 0.5) };
-      case 'exp': arity(1); return { v: Math.exp(plain(a)), d: zeroDims() };
-      case 'ln': arity(1); return { v: Math.log(plain(a)), d: zeroDims() };
+        return withU({ v: Math.sqrt(a.v), d: dimScale(a.d, 0.5) }, a.v > 0 ? 0.5 * uOf(a) / Math.sqrt(a.v) : 0);
+      case 'exp':
+        arity(1);
+        var ev = Math.exp(plain(a));
+        return withU({ v: ev, d: zeroDims() }, Math.abs(ev) * uOf(a));
+      case 'ln':
+        arity(1);
+        var lv = Math.log(plain(a));
+        return withU({ v: lv, d: zeroDims() }, Math.abs(a.v) > 0 ? uOf(a) / Math.abs(a.v) : 0);
       case 'log10':
-      case 'log': arity(1); return { v: Math.log10(plain(a)), d: zeroDims() };
-      case 'abs': arity(1); return { v: Math.abs(a.v), d: a.d };
-      case 'sin': arity(1); return { v: Math.sin(plain(a)), d: zeroDims() };
-      case 'cos': arity(1); return { v: Math.cos(plain(a)), d: zeroDims() };
-      case 'tan': arity(1); return { v: Math.tan(plain(a)), d: zeroDims() };
+      case 'log':
+        arity(1);
+        var gv = Math.log10(plain(a));
+        return withU({ v: gv, d: zeroDims() }, Math.abs(a.v) > 0 ? uOf(a) / (Math.abs(a.v) * Math.LN10) : 0);
+      case 'abs': arity(1); return withU({ v: Math.abs(a.v), d: a.d }, uOf(a));
+      case 'sin':
+        arity(1);
+        var sv = Math.sin(plain(a));
+        return withU({ v: sv, d: zeroDims() }, Math.abs(Math.cos(a.v)) * uOf(a));
+      case 'cos':
+        arity(1);
+        var cv = Math.cos(plain(a));
+        return withU({ v: cv, d: zeroDims() }, Math.abs(Math.sin(a.v)) * uOf(a));
+      case 'tan':
+        arity(1);
+        var tv = Math.tan(plain(a));
+        var c2 = Math.cos(a.v) * Math.cos(a.v);
+        return withU({ v: tv, d: zeroDims() }, c2 > 0 ? uOf(a) / c2 : 0);
       default: throw new Error('unknown function "' + name + '()"');
     }
   }
@@ -467,15 +571,55 @@
     return null;
   }
 
+  /* A value and its error, rounded to the same decimal place: 1.23 ± 0.04, or
+   * (4.28 ± 0.02)e-21 when the number is far from 1. The error keeps two digits
+   * when it starts with a 1, because that second digit still says something. */
+  function fmtPair(v, e) {
+    if (!(e > 0) || !isFinite(e) || !isFinite(v)) return fmtNumber(v);
+    var big = Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0);
+    var exp = 0;
+    var mv = v;
+    var me = e;
+    if (big) {
+      exp = Math.floor(Math.log10(Math.abs(v)));
+      mv = v / Math.pow(10, exp);
+      me = e / Math.pow(10, exp);
+    }
+    var digits = Math.floor(Math.log10(Math.abs(me)));
+    if (!isFinite(digits)) return fmtNumber(v);
+    var lead = Math.abs(me) / Math.pow(10, digits);
+    var sig = lead < 2 ? 2 : 1;
+    var dec = sig - 1 - digits;
+    if (dec < 0) dec = 0;
+    if (dec > 12) dec = 12;
+    var scale = Math.pow(10, -dec);
+    var ev = Math.round(me / scale) * scale;
+    // rounding 0.099 up to 0.1 moves the last digit, so the value follows it
+    if (Math.abs(ev) >= 10 * scale && Math.abs(me) < 10 * scale && dec > 0) {
+      dec -= 1;
+      scale = Math.pow(10, -dec);
+      ev = Math.round(me / scale) * scale;
+    }
+    var vv = Math.round(mv / scale) * scale;
+    var vs = dec > 0 ? vv.toFixed(dec) : String(vv);
+    var es = dec > 0 ? ev.toFixed(dec) : String(ev);
+    if (vs === '-0' || /^-0\.0+$/.test(vs)) vs = vs.slice(1);
+    var text = vs + ' ± ' + es;
+    return exp ? '(' + text + ')e' + exp : text;
+  }
+
   function formatQuantity(q) {
-    if (dimIsEmpty(q.d)) return { text: fmtNumber(q.v), base: null };
+    var hasErr = hasU(q);
+    if (dimIsEmpty(q.d)) return { text: hasErr ? fmtPair(q.v, q.u) : fmtNumber(q.v), base: null };
     var u = displayUnit(q.d);
     if (u) {
       var val = q.v / u.factor;
       var p = autoPrefix(val, u.sym);
+      var applied = val !== 0 ? val / p.v : 1;
       var left = dimString(u.leftover);
       var sym = left ? p.sym + '·' + left : p.sym;
-      return { text: fmtNumber(p.v) + ' ' + sym, base: fmtNumber(q.v) + ' ' + dimString(q.d) };
+      var shown = hasErr ? fmtPair(p.v, q.u / (u.factor * applied)) : fmtNumber(p.v);
+      return { text: shown + ' ' + sym, base: fmtPair(q.v, q.u) + ' ' + dimString(q.d) };
     }
     // Base units only: prefix the one unit in the numerator, if there is one.
     var pos = [];
@@ -489,12 +633,14 @@
       else neg.push(k + '^' + r);
     }
     if (pos.length === 1 && Math.abs(pos[0].exp - Math.round(pos[0].exp)) < 1e-9) {
-      var lead = pos[0];
-      var pp = autoPrefix(q.v, lead.sym, lead.exp);
-      var sym2 = Math.abs(lead.exp) === 1 ? pp.sym : pp.sym + '^' + lead.exp;
-      return { text: fmtNumber(pp.v) + ' ' + [sym2].concat(neg).join('·'), base: null };
+      var leadU = pos[0];
+      var pp = autoPrefix(q.v, leadU.sym, leadU.exp);
+      var applied2 = q.v !== 0 ? q.v / pp.v : 1;
+      var sym2 = Math.abs(leadU.exp) === 1 ? pp.sym : pp.sym + '^' + leadU.exp;
+      var shown2 = hasErr ? fmtPair(pp.v, q.u / applied2) : fmtNumber(pp.v);
+      return { text: shown2 + ' ' + [sym2].concat(neg).join('·'), base: null };
     }
-    return { text: fmtNumber(q.v) + ' ' + dimString(q.d), base: null };
+    return { text: (hasErr ? fmtPair(q.v, q.u) : fmtNumber(q.v)) + ' ' + dimString(q.d), base: null };
   }
 
   /* The unit and multiplier a chart axis should use for values in `dims`, so a
@@ -515,7 +661,19 @@
         if (r > 0) pos.push(Math.abs(r - 1) < 1e-9 ? k : k + '^' + r);
         else neg.push(k + '^' + r);
       }
-      return { factor: 1, label: pos.concat(neg).join('\u00b7') };
+      var label = pos.concat(neg).join('\u00b7');
+      // One base unit in the numerator still gets a prefix, so a current axis
+      // reads in pA rather than in 2e-12 A.
+      if (pos.length === 1 && neg.length === 0) {
+        var only = DIMS.filter(function (k) { return Math.abs(dims[k]) > 1e-9; })[0];
+        var ex = Math.round(dims[only] * 1e6) / 1e6;
+        var ap = autoPrefix(maxAbs, only, ex);
+        var fac = maxAbs / ap.v;
+        if (isFinite(fac) && fac > 0 && ap.sym !== only) {
+          return { factor: fac, label: Math.abs(ex - 1) < 1e-9 ? ap.sym : ap.sym + '^' + ex };
+        }
+      }
+      return { factor: 1, label: label };
     }
     var v = maxAbs / u.factor;
     var pick = ['', 1];
@@ -599,11 +757,14 @@
         if (!dimEq(q.d, tq.d)) throw new Error('cannot convert ' + unitLabel(q.d) + ' to "' + target + '"');
         if (!isFinite(tq.v) || tq.v === 0) throw new Error('"' + target + '" is not a usable unit');
         if (name) env[name] = q;
+        var convText = hasU(q)
+          ? fmtPair(q.v / tq.v, q.u / Math.abs(tq.v)) + ' ' + target
+          : fmtNumber(q.v / tq.v) + ' ' + target;
         return {
           ok: true,
           kind: name ? 'def' : 'value',
           name: name,
-          text: fmtNumber(q.v / tq.v) + ' ' + target,
+          text: convText,
           base: formatQuantity(q).base,
           quantity: q,
           converted: target
@@ -633,6 +794,8 @@
     evaluate: evaluate,
     formatQuantity: formatQuantity,
     fmtNumber: fmtNumber,
+    fmtPair: fmtPair,
+    hasU: hasU,
     dimString: dimString,
     unitLabel: unitLabel,
     scaleFor: scaleFor,

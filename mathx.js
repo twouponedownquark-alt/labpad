@@ -999,6 +999,614 @@
     return { ok: true, kind: 'formula', text: render(simplify(a2), 1) + ' + C', extras: extras };
   };
 
+  /* ------------------------------------------------------------ model fits */
+
+  // A straight line is the fit everyone starts with and the one that is least
+  // often right. These are the three models a lab actually fits, each returned
+  // with its parameters, the uncertainty on every parameter, and r squared.
+  // Levenberg-Marquardt on a numerical Jacobian, so no derivative has to be
+  // written out by hand for each model.
+
+  var KEYS = Object.keys(z());
+
+  function matVec(A, x) {
+    return A.map(function (row) {
+      var s = 0;
+      for (var j = 0; j < x.length; j++) s += row[j] * x[j];
+      return s;
+    });
+  }
+
+  function dot(a, b) {
+    var s = 0;
+    for (var i = 0; i < a.length; i++) s += a[i] * b[i];
+    return s;
+  }
+
+  // Gauss-Jordan with partial pivoting. Returns null when the system is
+  // singular, which is how a fit says "these parameters are not separable"
+  // instead of handing back a made-up error bar.
+  function invert(A) {
+    var n = A.length;
+    var M = A.map(function (row, i) {
+      var out = row.slice();
+      for (var j = 0; j < n; j++) out.push(i === j ? 1 : 0);
+      return out;
+    });
+    for (var c = 0; c < n; c++) {
+      var piv = c;
+      for (var r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-300) return null;
+      var tmp = M[c]; M[c] = M[piv]; M[piv] = tmp;
+      var d = M[c][c];
+      for (var k = 0; k < 2 * n; k++) M[c][k] /= d;
+      for (var r2 = 0; r2 < n; r2++) {
+        if (r2 === c) continue;
+        var f = M[r2][c];
+        if (!f) continue;
+        for (var k2 = 0; k2 < 2 * n; k2++) M[r2][k2] -= f * M[c][k2];
+      }
+    }
+    return M.map(function (row) { return row.slice(n); });
+  }
+
+  var MODELS = {
+    exp: {
+      label: 'exponential',
+      params: ['A', 'tau', 'C'],
+      // y = A exp(-(x-x0)/tau) + C
+      fn: function (p, x, x0) { return p[0] * Math.exp(-(x - x0) / p[1]) + p[2]; },
+      start: function (xs, ys) {
+        var n = xs.length;
+        var lo = Math.min.apply(null, ys);
+        var hi = Math.max.apply(null, ys);
+        var span = Math.max.apply(null, xs) - Math.min.apply(null, xs) || 1;
+        return [hi - lo, span / 3, lo];
+      }
+    },
+    gauss: {
+      label: 'gaussian',
+      params: ['A', 'mu', 'sigma', 'C'],
+      fn: function (p, x) {
+        var zz = (x - p[1]) / p[2];
+        return p[0] * Math.exp(-0.5 * zz * zz) + p[3];
+      },
+      start: function (xs, ys) {
+        var lo = Math.min.apply(null, ys);
+        var hi = Math.max.apply(null, ys);
+        var at = 0;
+        for (var i = 1; i < ys.length; i++) if (ys[i] > ys[at]) at = i;
+        var span = Math.max.apply(null, xs) - Math.min.apply(null, xs) || 1;
+        return [hi - lo, xs[at], span / 6, lo];
+      }
+    },
+    power: {
+      label: 'power law',
+      params: ['A', 'b'],
+      // y = A x^b
+      fn: function (p, x) { return p[0] * Math.pow(x, p[1]); },
+      start: function (xs, ys) {
+        for (var i = 0; i < xs.length; i++) {
+          if (!(xs[i] > 0) || !(ys[i] > 0)) {
+            throw new Error('a power law needs every x and every y to be positive: row ' + (i + 1) +
+              ' is x = ' + U.fmtNumber(xs[i]) + ', y = ' + U.fmtNumber(ys[i]) + '. Fit an exponential instead, or shift the data.');
+          }
+        }
+        var n = xs.length;
+        var sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (var j = 0; j < n; j++) {
+          var lx = Math.log(xs[j]), ly = Math.log(ys[j]);
+          sx += lx; sy += ly; sxx += lx * lx; sxy += lx * ly;
+        }
+        var den = n * sxx - sx * sx;
+        if (!(Math.abs(den) > 0)) throw new Error('the x values are all the same, so there is no power law to fit');
+        var b = (n * sxy - sx * sy) / den;
+        var a = Math.exp((sy - b * sx) / n);
+        return [a, b];
+      }
+    }
+  };
+
+  function residuals(model, p, xs, ys, x0) {
+    var r = [];
+    for (var i = 0; i < xs.length; i++) {
+      var f = model.fn(p, xs[i], x0);
+      if (!isFinite(f)) return null;
+      r.push(ys[i] - f);
+    }
+    return r;
+  }
+
+  function ssrOf(r) { return dot(r, r); }
+
+  /**
+   * Fit one model to plain numbers (no units; the caller has already divided
+   * the columns by the units it will print them in, so the parameters come back
+   * in those units).
+   * Returns { model, label, names, values, errors, r2, n, p, note, x0, fn }.
+   */
+  function modelFit(xs, ys, kind) {
+    var model = MODELS[kind];
+    if (!model) throw new Error('unknown fit model "' + kind + '": use exp, gauss or power');
+    if (xs.length !== ys.length) throw new Error('the two columns have different lengths');
+    if (xs.length < model.params.length) {
+      throw new Error('a ' + model.label + ' has ' + model.params.length + ' parameters, so it needs at least that many rows; there are ' + xs.length);
+    }
+    var x0 = kind === 'exp' ? Math.min.apply(null, xs) : 0;
+    var p = model.start(xs, ys);
+    var r = residuals(model, p, xs, ys, x0);
+    if (!r) throw new Error('the starting guess for a ' + model.label + ' does not evaluate; check the data');
+    var ssr = ssrOf(r);
+    var lambda = 1e-3;
+    var it;
+    for (it = 0; it < 400; it++) {
+      // numerical Jacobian, central differences
+      var J = [];
+      for (var i = 0; i < xs.length; i++) J.push(new Array(p.length).fill(0));
+      var ok = true;
+      for (var j = 0; j < p.length; j++) {
+        var h = 1e-6 * Math.max(Math.abs(p[j]), 1e-9);
+        var pp = p.slice(); pp[j] += h;
+        var pm = p.slice(); pm[j] -= h;
+        var rp = residuals(model, pp, xs, ys, x0);
+        var rm = residuals(model, pm, xs, ys, x0);
+        if (!rp || !rm) { ok = false; break; }
+        for (var k = 0; k < xs.length; k++) J[k][j] = (rp[k] - rm[k]) / (2 * h);
+      }
+      if (!ok) throw new Error('the ' + model.label + ' stopped being computable during the fit; check the data');
+      // normal equations
+      var JtJ = [];
+      var Jtr = [];
+      for (var a = 0; a < p.length; a++) {
+        JtJ.push(new Array(p.length).fill(0));
+        var s = 0;
+        for (var k2 = 0; k2 < xs.length; k2++) s += J[k2][a] * r[k2];
+        Jtr.push(s);
+      }
+      for (var a2 = 0; a2 < p.length; a2++) {
+        for (var b = 0; b < p.length; b++) {
+          var sum = 0;
+          for (var k3 = 0; k3 < xs.length; k3++) sum += J[k3][a2] * J[k3][b];
+          JtJ[a2][b] = sum;
+        }
+      }
+      var improved = false;
+      for (var tryN = 0; tryN < 12; tryN++) {
+        var A = JtJ.map(function (row, ri) {
+          return row.map(function (v, ci) { return ri === ci ? v * (1 + lambda) + 1e-300 : v; });
+        });
+        var inv = invert(A);
+        if (!inv) { lambda *= 10; continue; }
+        var delta = matVec(inv, Jtr.map(function (v) { return -v; }));
+        var pNew = p.map(function (v, vi) { return v + delta[vi]; });
+        var rNew = residuals(model, pNew, xs, ys, x0);
+        if (!rNew) { lambda *= 10; continue; }
+        var ssrNew = ssrOf(rNew);
+        if (isFinite(ssrNew) && ssrNew <= ssr) {
+          var stepSize = Math.abs(delta.reduce(function (acc, v, vi) { return acc + Math.abs(v) / Math.max(Math.abs(p[vi]), 1e-12); }, 0) / p.length);
+          p = pNew;
+          r = rNew;
+          var gain = ssr - ssrNew;
+          ssr = ssrNew;
+          lambda = Math.max(lambda / 5, 1e-12);
+          improved = true;
+          if (gain <= 1e-15 * Math.max(ssr, 1e-300) || stepSize < 1e-12) { it = 1000; }
+          break;
+        }
+        lambda *= 8;
+      }
+      if (!improved) break;
+      if (it === 1000) break;
+    }
+
+    // errors from the covariance matrix, sigma^2 (J^T J)^-1
+    var dof = xs.length - p.length;
+    var errors = p.map(function () { return null; });
+    var note = null;
+    if (dof <= 0) {
+      note = 'not enough rows to give parameter errors: ' + xs.length + ' rows for ' + p.length +
+        ' parameters. The values are the best fit; their uncertainty needs more data.';
+    } else {
+      var Jf = [];
+      for (var i4 = 0; i4 < xs.length; i4++) Jf.push(new Array(p.length).fill(0));
+      var bad = false;
+      for (var j4 = 0; j4 < p.length; j4++) {
+        var h4 = 1e-6 * Math.max(Math.abs(p[j4]), 1e-9);
+        var pq = p.slice(); pq[j4] += h4;
+        var pmq = p.slice(); pmq[j4] -= h4;
+        var rq = residuals(model, pq, xs, ys, x0);
+        var rmq = residuals(model, pmq, xs, ys, x0);
+        if (!rq || !rmq) { bad = true; break; }
+        for (var k4 = 0; k4 < xs.length; k4++) Jf[k4][j4] = (rq[k4] - rmq[k4]) / (2 * h4);
+      }
+      var JtJf = [];
+      for (var a3 = 0; a3 < p.length; a3++) {
+        JtJf.push(new Array(p.length).fill(0));
+        for (var b3 = 0; b3 < p.length; b3++) {
+          var s3 = 0;
+          for (var k5 = 0; k5 < xs.length; k5++) s3 += Jf[k5][a3] * Jf[k5][b3];
+          JtJf[a3][b3] = s3;
+        }
+      }
+      var cov = bad ? null : invert(JtJf);
+      if (!cov) {
+        note = 'the parameters could not be separated from these rows, so no errors are reported.';
+      } else {
+        var sigma2 = ssr / dof;
+        errors = cov.map(function (row, ri) {
+          var v = sigma2 * row[ri];
+          return v > 0 ? Math.sqrt(v) : null;
+        });
+        if (errors.some(function (e) { return e === null; })) {
+          note = 'one parameter came out with no measurable curvature, so its error is not reported.';
+        }
+      }
+    }
+
+    var mean = ys.reduce(function (a5, b5) { return a5 + b5; }, 0) / ys.length;
+    var sst = ys.reduce(function (a6, b6) { return a6 + (b6 - mean) * (b6 - mean); }, 0);
+    var r2 = sst > 0 ? 1 - ssr / sst : 1;
+
+    return {
+      model: kind,
+      label: model.label,
+      names: model.params,
+      values: p,
+      errors: errors,
+      r2: r2,
+      n: xs.length,
+      p: p.length,
+      ssr: ssr,
+      x0: x0,
+      note: note,
+      fn: function (x) { return model.fn(p, x, x0); }
+    };
+  }
+
+  /* --------------------------------------------------------------- solving */
+
+  // solve(lhs = rhs, x): the real roots of one equation in one variable. A
+  // linear or quadratic equation is solved exactly, by its own formula, and
+  // says so; anything else is solved numerically over a scanned range and says
+  // that instead, because an approximation passed off as an exact answer is how
+  // a notebook stops being trustworthy.
+
+  function eqSplit(text) {
+    var depth = 0;
+    var at = -1;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (c === '=' && depth === 0) {
+        if (at >= 0) throw new Error('solve() takes one equation: there are two "=" signs in it');
+        at = i;
+      }
+    }
+    if (at < 0) return { lhs: text.trim(), rhs: '0' };
+    var lhs = text.slice(0, at).trim();
+    var rhs = text.slice(at + 1).trim();
+    if (!lhs || !rhs) throw new Error('solve() needs an expression on each side of "="');
+    return { lhs: lhs, rhs: rhs };
+  }
+
+  function sumTerms(node) {
+    if (!node) return [];
+    if (node.t === 'add' || node.t === 'sub') return sumTerms(node.a).concat(sumTerms(node.b));
+    return [node];
+  }
+
+  // The power of the variable in one term, when the term is a monomial in it:
+  // 3*k*x^2 -> 2, x/2 -> 1, 5 -> 0. Null when the variable sits inside a
+  // function or in an exponent, where no power is defined.
+  function termPower(node, varName) {
+    if (!node) return null;
+    if (node.t === 'num') return 0;
+    if (node.t === 'var') return 1;
+    if (node.t === 'neg') return termPower(node.a, varName);
+    if (node.t === 'mul') {
+      var a = termPower(node.a, varName);
+      var b = termPower(node.b, varName);
+      return a === null || b === null ? null : a + b;
+    }
+    if (node.t === 'div') {
+      var n = termPower(node.a, varName);
+      var d = termPower(node.b, varName);
+      return n === null || d === null ? null : n - d;
+    }
+    if (node.t === 'pow') {
+      if (hasVar(node.b)) return null;
+      var bp = termPower(node.a, varName);
+      if (bp === null || node.b.t !== 'num' || !U.dimIsEmpty(node.b.q.d)) return null;
+      return bp * node.b.q.v;
+    }
+    return null;
+  }
+
+  // What units the variable must have for the equation to make sense: the term
+  // without x on either side fixes the scale, and every other term follows.
+  function inferVarDims(lhs, rhs, varName) {
+    var terms = sumTerms(lhs).concat(sumTerms(rhs));
+    var rows = [];
+    for (var i = 0; i < terms.length; i++) {
+      var pw = termPower(terms[i], varName);
+      if (pw === null) return null;
+      var q = evalAst(terms[i], varName, { v: 1, d: z() });
+      rows.push({ p: pw, d: q.d });
+    }
+    var ref = null;
+    for (var j = 0; j < rows.length; j++) if (rows[j].p === 0) { ref = rows[j].d; break; }
+    if (!ref) return null;
+    var X = null;
+    for (var k = 0; k < rows.length; k++) {
+      if (!rows[k].p) continue;
+      var cand = {};
+      for (var d = 0; d < KEYS.length; d++) {
+        var e = (ref[KEYS[d]] - rows[k].d[KEYS[d]]) / rows[k].p;
+        if (Math.abs(e - Math.round(e)) > 1e-9) return null;
+        cand[KEYS[d]] = Math.round(e);
+      }
+      if (X) {
+        for (var d2 = 0; d2 < KEYS.length; d2++) if (X[KEYS[d2]] !== cand[KEYS[d2]]) return null;
+      } else X = cand;
+    }
+    return X;
+  }
+
+  function bisect(g, a, b, fa) {
+    var lo = a, hi = b, flo = fa;
+    for (var i = 0; i < 300; i++) {
+      var mid = 0.5 * (lo + hi);
+      if (mid === lo || mid === hi) break;
+      var fm = g(mid);
+      if (!isFinite(fm)) return null;
+      if (fm === 0) return mid;
+      if ((flo < 0) !== (fm < 0)) { hi = mid; } else { lo = mid; flo = fm; }
+      // relative, not absolute: a root at 3e-14 m deserves the same care as one
+      // at 3 m
+      if (Math.abs(hi - lo) <= 1e-14 * Math.max(Math.abs(mid), 1e-300)) break;
+    }
+    return 0.5 * (lo + hi);
+  }
+
+  // Every place the function changes sign, over the decades a lab equation
+  // plausibly lives in, then bisected. A pole is not a root: the value at the
+  // bracket has to be near zero for the root to count.
+  function numericRoots(g) {
+    var probes = [];
+    var i, v;
+    for (i = -400; i <= 400; i++) probes.push(i * 0.05);
+    for (i = 1; i <= 96; i++) {
+      v = Math.pow(10, i / 8);
+      probes.push(v);
+      probes.push(-v);
+    }
+    probes.sort(function (a, b) { return a - b; });
+    var roots = [];
+    var fPrev = g(probes[0]);
+    for (i = 1; i < probes.length; i++) {
+      var fCur = g(probes[i]);
+      if (isFinite(fPrev) && fPrev === 0) roots.push(probes[i - 1]);
+      if (isFinite(fPrev) && isFinite(fCur) && fPrev !== 0 && fCur !== 0 && (fPrev < 0) !== (fCur < 0)) {
+        var root = bisect(g, probes[i - 1], probes[i], fPrev);
+        if (root !== null) {
+          var at = g(root);
+          var near = Math.max(Math.abs(fPrev), Math.abs(fCur));
+          if (isFinite(at) && Math.abs(at) <= 1e-6 * Math.max(near, 1e-300)) roots.push(root);
+        }
+      }
+      fPrev = fCur;
+    }
+    var out = [];
+    roots.forEach(function (r) {
+      for (var j = 0; j < out.length; j++) {
+        if (Math.abs(out[j] - r) <= 1e-6 * Math.max(Math.abs(r), 1e-12)) return;
+      }
+      out.push(r);
+    });
+    // nearest zero first: an equation like sin(x) = 0.5 has more roots than
+    // anyone wants listed, and the useful ones are the ones near the origin.
+    out.sort(function (a, b) { return Math.abs(a) - Math.abs(b) || a - b; });
+    return out;
+  }
+
+  function solveOne(lhsSrc, rhsSrc, varName, env) {
+    var lhs = parseAstHint(lhsSrc, varName, env, 'solve()');
+    var rhs = parseAstHint(rhsSrc, varName, env, 'solve()');
+    if (!hasVar(lhs) && !hasVar(rhs)) {
+      throw new Error('neither side of "' + lhsSrc + ' = ' + rhsSrc + '" contains ' + varName +
+        ', so there is nothing to solve for. Check the variable name.');
+    }
+
+    var X = null;
+    if (Object.prototype.hasOwnProperty.call(env, varName) && !U.dimIsEmpty(env[varName].d)) {
+      X = env[varName].d;
+    }
+    if (!X) X = inferVarDims(lhs, rhs, varName);
+    if (!X) X = z();
+
+    var fDims = null;
+    function gq(t) {
+      var a = evalAst(lhs, varName, { v: t, d: X });
+      var b = evalAst(rhs, varName, { v: t, d: X });
+      var q = addQ(a, b, '-');
+      fDims = q.d;
+      return q;
+    }
+    function g(t) {
+      try {
+        var q = gq(t);
+        return isFinite(q.v) ? q.v : NaN;
+      } catch (e) { return NaN; }
+    }
+    var probe;
+    try {
+      probe = gq(1);
+    } catch (e) {
+      throw new Error('with ' + varName + ' in ' + U.unitLabel(X) + ' the two sides of the equation do not have the same units (' +
+        (e && e.message ? e.message : 'no value') + '). Give ' + varName + ' its unit in a cell above, like ' +
+        varName + ' = 1 m, and solve again.');
+    }
+    if (!isFinite(probe.v)) {
+      throw new Error('the equation is not finite at ' + varName + ' = 1 ' + U.unitLabel(X) + ', so it cannot be solved there');
+    }
+
+    var found = numericRoots(g);
+
+    // Exact route. A line or a parabola is solved with its own formula, but only
+    // after the shape has been checked at two scales and the roots agree with
+    // the crossings the numerical scan found. A curve that merely looks
+    // quadratic over a narrow window must not be handed a formula.
+    var exact = null;
+    var steps = [1, 1e-3, 1e3, 1e-6, 1e6];
+    for (var s = 0; s < steps.length && !exact; s++) {
+      var shape = polyShape(g, steps[s]);
+      if (!shape) continue;
+      var again = polyShape(g, steps[s] * 10);
+      if (!again || again.degree !== shape.degree) continue;
+      if (shape.degree === 2 && shape.complex) {
+        if (!again.complex) continue;
+      } else if (shape.degree === 2) {
+        var close = again.roots && shape.roots.every(function (r) {
+          return again.roots.some(function (o) { return Math.abs(o - r) <= 1e-6 * Math.max(Math.abs(r), 1e-12); });
+        });
+        if (!close) continue;
+      } else if (Math.abs(again.roots[0] - shape.roots[0]) > 1e-6 * Math.max(Math.abs(shape.roots[0]), 1e-12)) {
+        continue;
+      }
+      if (shape.complex) {
+        if (found.length) continue;
+        exact = shape;
+        continue;
+      }
+      if (found.length) {
+        var matched = found.length === shape.roots.length && shape.roots.every(function (r) {
+          return found.some(function (f) { return Math.abs(f - r) <= 1e-6 * Math.max(Math.abs(r), 1e-12); });
+        });
+        if (!matched) continue;
+      }
+      exact = shape;
+    }
+
+    var extras = [];
+    var route;
+    var roots = [];
+    var complexPair = null;
+    if (exact) {
+      if (exact.complex) {
+        complexPair = { re: exact.re, im: exact.im };
+        route = 'exact: a quadratic with no real roots';
+      } else {
+        roots = exact.roots;
+        route = exact.degree === 1
+          ? 'exact: a straight line, solved by dividing'
+          : 'exact: a quadratic, solved with the formula';
+      }
+    } else {
+      roots = found;
+      route = found.length
+        ? 'numerical: the expression changes sign, and each crossing was bisected'
+        : 'numerical: no sign change between -1e12 and 1e12';
+    }
+
+    function fmtRoot(t) {
+      if (U.dimIsEmpty(X)) return U.fmtNumber(t);
+      return fmtQ({ v: t, d: X });
+    }
+
+    var text;
+    if (complexPair) {
+      var imTxt = U.dimIsEmpty(X) ? U.fmtNumber(Math.abs(complexPair.im)) + 'i'
+        : fmtQ({ v: Math.abs(complexPair.im), d: X }) + 'i';
+      text = 'no real roots · the pair is ' + fmtRoot(complexPair.re) + ' ± ' + imTxt;
+    } else if (roots.length) {
+      var shown = roots.slice(0, 8);
+      text = varName + ' = ' + shown.map(fmtRoot).join(', ');
+      if (roots.length > shown.length) text += ' and ' + (roots.length - shown.length) + ' more';
+    } else {
+      text = 'no real root found';
+    }
+
+    extras.push('route: ' + route);
+    if (roots.length) {
+      extras.push(roots.slice(0, 3).map(function (r) {
+        return 'check: f(' + fmtRoot(r) + ') = ' + fmtQ({ v: g(r), d: fDims || z() });
+      }).join(' · '));
+    }
+    if (found.length > 8) {
+      extras.push('there are more crossings than are listed: the 8 closest to zero are shown');
+    }
+    extras.push('equation: ' + lhsSrc + ' = ' + rhsSrc + ', solved for ' + varName +
+      (U.dimIsEmpty(X) ? ' (dimensionless)' : ' (' + U.unitLabel(X) + ')'));
+
+    return {
+      ok: true,
+      kind: 'solve',
+      text: text,
+      roots: roots.map(function (r) { return { v: r, d: X }; }),
+      dims: X,
+      complexPair: complexPair,
+      route: route,
+      extras: extras,
+      varName: varName
+    };
+  }
+
+  // Is the function a line or a parabola, judged from a handful of samples and
+  // confirmed on points the shape was not fitted to? Null when the answer is
+  // no, so the caller falls back to the numerical route.
+  function polyShape(g, h) {
+    var y0 = g(0), yp = g(h), ym = g(-h);
+    if (![y0, yp, ym].every(isFinite)) return null;
+    var y2 = g(2 * h), y3 = g(-2 * h);
+    var scale = Math.max(Math.abs(y0), Math.abs(yp), Math.abs(ym),
+      isFinite(y2) ? Math.abs(y2) : 0, isFinite(y3) ? Math.abs(y3) : 0) || 1;
+    var c0 = y0;
+    var c1 = (yp - ym) / 2;
+    var c2 = (yp + ym) / 2 - y0;
+    var tol = 1e-9 * scale;
+    var degree = Math.abs(c2) > tol ? 2 : (Math.abs(c1) > tol ? 1 : 0);
+    if (!degree) return null;
+    var fits = true;
+    [0.5, -0.5, 1.5, -1.5].forEach(function (u) {
+      var want = g(u * h);
+      var have = c0 + c1 * u + (degree === 2 ? c2 * u * u : 0);
+      if (!isFinite(want) || Math.abs(want - have) > 1e-8 * Math.max(scale, Math.abs(want))) fits = false;
+    });
+    if (!fits) return null;
+    if (degree === 1) {
+      var r = -c0 / c1 * h;
+      if (!(Math.abs(g(r)) <= 1e-6 * scale)) return null;
+      return { degree: 1, roots: [r] };
+    }
+    var disc = c1 * c1 - 4 * c2 * c0;
+    if (disc < 0) {
+      return {
+        degree: 2,
+        complex: true,
+        re: -c1 / (2 * c2) * h,
+        im: Math.sqrt(-disc) / Math.abs(2 * c2) * Math.abs(h)
+      };
+    }
+    var sq = Math.sqrt(disc);
+    var r1 = (-c1 + sq) / (2 * c2) * h;
+    var r2 = (-c1 - sq) / (2 * c2) * h;
+    var sorted = [r1, r2].sort(function (a, b) { return a - b; });
+    var okAll = sorted.every(function (r) { return isFinite(g(r)) && Math.abs(g(r)) <= 1e-6 * scale; });
+    if (!okAll) return null;
+    return { degree: 2, roots: sorted };
+  }
+
+  SPECIAL.solve = function (inner, env) {
+    var args = splitTop(inner, ',');
+    if (args.length !== 2) {
+      throw new Error('solve() takes solve(equation, x): the equation may use "=", and x is the variable to solve for');
+    }
+    var eq = eqSplit(args[0]);
+    var varName = varNameOf(args[1], 'solve()');
+    return solveOne(eq.lhs, eq.rhs, varName, env);
+  };
+
   /* ------------------------------------------------ into the ordinary evaluator */
 
   var baseEvaluate = U.evaluate;
@@ -1041,6 +1649,9 @@
     normQ: normQ,
     summarize: summarize,
     fit: fit,
+    modelFit: modelFit,
+    models: MODELS,
+    invert: invert,
     addQ: addQ,
     mulQ: mulQ,
     divQ: divQ,
