@@ -1,6 +1,6 @@
 # Labpad
 
-A shared computational scratchpad for physics labs: threads that carry LaTeX, a compute cell that refuses to hand you a number with the wrong units, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
+A shared computational scratchpad for physics labs: a message box that evaluates, plots and converts what you type, a compute cell that refuses to hand you a number with the wrong units, threads that carry LaTeX, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
 
 Static single page. No backend, no accounts, no build step.
 
@@ -10,7 +10,9 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 
 ## What works
 
-- **Threads and replies.** Five seeded threads, one level of replies, a new thread button.
+- **The message box does the work.** Start a message with `=` and it is evaluated with units before you post it. `/plot <expr> x <a>..<b>` draws a chart inline. `->` puts the answer in the unit you asked for. No cell, no second app.
+- **Constants are built in.** `kB`, `hbar`, `h_planck`, `e`, `me`, `mp`, `mn`, `c`, `NA`, `R`, `G`, `eps0`, `mu0`, `sigma_SB`, `alpha`, `a0`, `muB`, `Ry`, `F_faraday`, as SI quantities, so they carry their units through the arithmetic.
+- **Threads and replies.** Six seeded threads, one level of replies, a new thread button.
 - **LaTeX in messages.** Inline `$k_B T$` and display `$$...$$`, rendered with KaTeX.
 - **Compute cells.** Unit-aware expressions evaluated in reading order, so a cell can use any name defined above it in the thread.
 - **Point at one exact cell.** Every cell carries a handle (`@m9`). Any cell can use it, and it means *that* cell, even if the same name is redefined further down the thread.
@@ -58,11 +60,56 @@ A reference is substituted as a plain SI quantity, so the unit checker keeps wor
 
 The figure-caption thread pulling the ceiling, the recalibrated step and the original step out of the kinesin thread. The composer at the bottom resolves `@t1.m9 / 1 pN` before anything is posted.
 
+## The message box does the physics
+
+The box at the bottom of a thread is the part people touch every minute, so the physics lives there instead of in another app. The preview underneath it is the same engine that fills the post, so what you see before sending is what gets recorded.
+
+| typed into the message box | what happens |
+| --- | --- |
+| `= kB * 310 K` | evaluates to `4.28e-21 J` while you type, and the post keeps that value |
+| `= 5 eV -> J` | `8.011e-19 J` (8.01e-19 to three figures) |
+| `= hbar -> J s` | `1.055e-34 J s`, in the unit that was asked for |
+| `= c -> m/s` | `2.998e8 m/s` |
+| `/plot sin(x) x 0..6.28` | a chart with axes, ticks and the curve, drawn inline |
+| `/plot @t1.m9 * exp(-x/2) x 0..8` | the same, with the ceiling pulled from the kinesin thread and the axis labelled in pN |
+| anything else | posted as text, with `$...$` math as before |
+
+![The message box](composer.png)
+
+`kB * 310 K` in the box, and the chart above it pulled out of another thread.
+
+Rules worth knowing:
+
+- **`=` has to be the first character.** A message that starts with `=` is a calculation; a message that contains one is a sentence. The same goes for `/plot`.
+- **`->` (or `→`) names the unit to show the answer in**, and refuses when the dimensions do not match: `5 eV -> m` comes back as `cannot convert J to "m"` rather than a number in the wrong units.
+- **A posted calculation keeps the value it was posted with.** If it points at a cell that has changed since, the post shows the new value next to the old one as `now ...`, the same way a pinned reply does. A calculation with no reference in it cannot drift.
+- **A posted chart keeps its 161 samples**, so it stays the chart that was posted rather than silently following a later edit.
+- **A message cannot define a name.** `= x = 5 J` is refused and pointed at the cell box, because a message is a record and a cell is a definition.
+- **`/plot` takes the range as `x <from>..<to>`**: plain numbers, low to high, variable `x`. A backwards range, a missing range, an unknown constant, or an expression whose units change with x each come back as a red box in the preview instead of a blank chart.
+
+![The message box on a phone](mobile-chatbox.png)
+
 ## The unit engine (`units.js`)
 
 About 500 lines, no dependencies. A quantity is a number in SI base units plus a dimension vector over kg, m, s, A, K, mol, cd.
 
-Supported: `+ - * / ^`, parentheses, implicit multiplication, SI prefixes on any unit, around forty units (`J N Pa W C V ohm F L M Da eV cal bar atm Torr Å min h day`), `sqrt exp ln log10 sin cos tan abs`, the constants `pi` and `N_A`, and `name = expr` definitions.
+Supported: `+ - * / ^`, parentheses, implicit multiplication, SI prefixes on any unit, around forty units (`J N Pa W C V ohm F L M Da eV cal bar atm Torr Å min h day`), `sqrt exp ln log10 sin cos tan abs`, the constants below, `name = expr` definitions, and a trailing `-> unit` to choose the unit a result is shown in.
+
+The constants are SI quantities, so they carry units through the arithmetic and the dimension checker keeps working on them:
+
+| name | value |
+| --- | --- |
+| `kB`, `k_B` | 1.380649e-23 J/K (exact) |
+| `hbar`, `ħ`, `ℏ` | 1.054571817e-34 J s |
+| `h_planck` | 6.62607015e-34 J s (exact; `h` stays an hour) |
+| `e` | 1.602176634e-19 C, the elementary charge (exact; Euler's number is `euler`) |
+| `me`, `mp`, `mn` | 9.1093837015e-31, 1.67262192369e-27, 1.67492749804e-27 kg |
+| `c` | 299792458 m/s (exact) |
+| `NA`, `N_A` | 6.02214076e23 mol^-1 (exact) |
+| `R` | 8.314462618 J/(mol K) |
+| `G`, `eps0`, `mu0`, `sigma_SB`, `alpha`, `a0`, `muB`, `Ry`, `F_faraday` | CODATA 2019 |
+
+A cell defined above still wins over a constant of the same spelling, so the `c = 100 mM` cell in the osmotic pressure thread shadows the speed of light in that thread and nowhere else.
 
 Real output from the seeded threads:
 
@@ -103,7 +150,8 @@ styles.css     all styling
 app.js         threads, messages, cells, references, documents, localStorage
 units.js       the unit-aware expression evaluator
 check.js       headless-Chrome test harness (also writes the screenshots)
-screenshot.png, docs.png, cross-thread.png, units-error.png, mobile.png
+screenshot.png, docs.png, cross-thread.png, units-error.png, mobile.png,
+composer.png, mobile-chatbox.png
 ```
 
 ## Run it
@@ -112,7 +160,7 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 61 things, then writes the screenshots:
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 93 things, then writes the screenshots:
 
 - thread, message and cell counts, KaTeX nodes present, no raw-TeX fallbacks;
 - every number in the table above, including the reference rows;
@@ -123,7 +171,13 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 - documents: the seeded document's live values, creating one through the UI, editing it, deleting it, and that create, edit and delete each survive a page reload;
 - cross-thread references resolving in both forms (`@t1.F_ceiling` and `@t1.m8` versus `@t1.step`);
 - the v1 behaviour: live preview good and bad, adding a cell, editing a cell recomputing downstream;
-- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, and the documents tab working.
+- the message box: `= kB * 310 K` and `= 5 eV -> J` evaluating live, a refused conversion, an unknown constant, and ordinary prose left alone;
+- a posted calculation and a posted chart each surviving a reload, with the expression kept;
+- the chart itself: 161 samples, axes, ticks and grid lines drawn, and the curve checked against `sin(x)` at 0, π/2 and π rather than just looked at;
+- the plot errors: a backwards range, a missing range, and an expression whose units change with x;
+- the constants resolving in the cell box (`kB`, `hbar`, `e`, `me`, `NA`, `c`, and `5 eV -> J`), and an unknown one failing;
+- the seeded composer thread: its chart starting at the 10.38 pN ceiling, and its posted values matching a fresh evaluation;
+- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, the documents tab working, the plot preview fitting the screen, and the composer not pushing the page into scrolling.
 
 Point it at the deployed site instead of the local file with `LABPAD_URL=https://... node check.js`. It needs Chrome at `/usr/bin/google-chrome`.
 
@@ -135,11 +189,20 @@ Point it at the deployed site instead of the local file with `LABPAD_URL=https:/
 - **Replies are one level deep**, not arbitrary trees.
 - **No dependency graph.** A thread recomputes top to bottom, so a cell can only use names defined above it, and every edit re-runs the thread. Cross-thread references are resolved on demand and cached, with a cycle guard rather than a topological sort.
 - **Not a computer algebra system.** No symbolic manipulation, no uncertainty propagation, no solving, no unit-conversion UI.
+- **The chart is a chart, not a plotting tool.** One curve, linear axes, the variable `x`, plain-number ranges. No log scale, no two expressions on one chart, no legend, no exporting the figure, no range with units (`x 0..10 nm` is not accepted; write `x 0..10` and put the nanometres in the expression).
 - **The demo data is placeholder.** Priya and Arjun are not real people; the physics is textbook (ΔG_ATP ≈ 50 kJ/mol, 8 nm step, D ≈ 10 µm²/s) and the numbers are sanity checks, not measurements.
 
 ## If it is worth taking further
 
-The order that follows from how labs actually work:
+Inside the box, in the order a physicist would reach for it:
+
+- a symbol palette for the phone (Greek, nabla, partial, vectors), because typing `ℏ` on a phone keyboard is the reason people leave;
+- quick matrix and vector entry with determinant and eigenvalues;
+- differentiate or integrate what was just typed, and plot the result;
+- paste a column of numbers and get the mean, the error and a linear fit;
+- paste a bare number and have the box guess the dimension.
+
+Outside the box, the order that follows from how labs actually work:
 
 1. **Shared threads.** A backend so a lab's thread is one object, not five browsers. Everything else is decoration until this exists.
 2. **Permalinks to a single calculation**, so a result can be pasted into Slack or email and still resolve.

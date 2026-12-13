@@ -128,6 +128,12 @@
     { sym: 'M', factor: 1e3, dims: D({ mol: 1, m: -3 }) }
   ];
 
+  // Units that are only used on an exact dimension match, so they cannot
+  // change how some other quantity is shown (J s for action, not momentum).
+  var DERIVED_EXACT = [
+    { sym: 'J·s', factor: 1, dims: D({ kg: 1, m: 2, s: -1 }) }
+  ];
+
   var PREFIXES = [
     ['da', 1e1],
     ['Y', 1e24], ['Z', 1e21], ['E', 1e18], ['P', 1e15], ['T', 1e12], ['G', 1e9],
@@ -151,10 +157,38 @@
     return null;
   }
 
-  var CONSTANTS = {
-    pi: Math.PI,
-    N_A: 6.02214076e23 // 1/mol, handled as a quantity below
-  };
+  /* Physical constants, as SI quantities, so a constant carries its units and
+   * the dimension checker keeps working on it. CODATA 2019 / SI 2019 values.
+   * Two names to watch: "h" is an hour, so Planck's constant is "h_planck";
+   * "e" is the elementary charge, not Euler's number (use exp() for e^x). */
+  var CONST = {};
+
+  function defConst(names, v, dims) {
+    names.split(' ').forEach(function (n) { CONST[n] = { v: v, d: D(dims) }; });
+  }
+
+  var SPEED = { m: 1, s: -1 };
+  var ACTION = { kg: 1, m: 2, s: -1 };
+
+  defConst('kB k_B', 1.380649e-23, { kg: 1, m: 2, s: -2, K: -1 });        // J/K, exact
+  defConst('hbar \u0127 \u210f', 1.054571817e-34, ACTION);                // J s
+  defConst('h_planck', 6.62607015e-34, ACTION);                           // J s, exact
+  defConst('e', 1.602176634e-19, { A: 1, s: 1 });                         // C, exact
+  defConst('me', 9.1093837015e-31, MASS);                                 // kg
+  defConst('mp', 1.67262192369e-27, MASS);                                // kg
+  defConst('mn', 1.67492749804e-27, MASS);                                // kg
+  defConst('c', 299792458, SPEED);                                        // m/s, exact
+  defConst('NA N_A', 6.02214076e23, { mol: -1 });                         // 1/mol, exact
+  defConst('R', 8.314462618, { kg: 1, m: 2, s: -2, mol: -1, K: -1 });     // J/(mol K)
+  defConst('G', 6.67430e-11, { kg: -1, m: 3, s: -2 });                    // m^3/(kg s^2)
+  defConst('eps0', 8.8541878128e-12, { kg: -1, m: -3, s: 4, A: 2 });      // F/m
+  defConst('mu0', 1.25663706212e-6, { kg: 1, m: 1, s: -2, A: -2 });       // N/A^2
+  defConst('sigma_SB', 5.670374419e-8, { kg: 1, s: -3, K: -4 });          // W/(m^2 K^4)
+  defConst('alpha', 7.2973525693e-3, {});                                 // fine structure
+  defConst('a0', 5.29177210903e-11, LEN);                                 // m, Bohr radius
+  defConst('muB', 9.2740100783e-24, { m: 2, A: 1 });                      // J/T
+  defConst('F_faraday', 96485.33212, { A: 1, s: 1, mol: -1 });            // C/mol
+  defConst('Ry', 2.1798723611e-18, ENERGY);                               // J
 
   /* ---------- tokenizer ---------- */
 
@@ -179,7 +213,7 @@
     var tokens = [];
     var i = 0;
     var NUM = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
-    var ID = /^[A-Za-zµμÅΩ_][A-Za-z0-9µμÅΩ_]*/;
+    var ID = /^[A-Za-zµμÅΩħℏ_][A-Za-z0-9µμÅΩħℏ_]*/;
     while (i < s.length) {
       var c = s[i];
       if (c === ' ' || c === '\t' || c === '\n' || c === '\u00a0') { i++; continue; }
@@ -302,10 +336,11 @@
       }
       if (Object.prototype.hasOwnProperty.call(P.env, name)) return P.env[name];
       if (name === 'pi') return { v: Math.PI, d: zeroDims() };
-      if (name === 'N_A') return { v: 6.02214076e23, d: D({ mol: -1 }) };
+      if (name === 'euler') return { v: Math.E, d: zeroDims() };
+      if (Object.prototype.hasOwnProperty.call(CONST, name)) return { v: CONST[name].v, d: CONST[name].d };
       var u = lookupUnit(name);
       if (u) return { v: u.factor, d: u.dims };
-      throw new Error('unknown name "' + name + '" (no such cell above, and not a unit)');
+      throw new Error('unknown name "' + name + '" (no cell above, no built-in constant, no such unit)');
     }
     throw new Error('unexpected "' + t.v + '"');
   }
@@ -402,6 +437,9 @@
   // unit plus leftover negative exponents ("J·mol^-1"), else base units.
   function displayUnit(d) {
     var i, j;
+    for (i = 0; i < DERIVED_EXACT.length; i++) {
+      if (dimEq(DERIVED_EXACT[i].dims, d)) return { sym: DERIVED_EXACT[i].sym, factor: DERIVED_EXACT[i].factor, leftover: zeroDims() };
+    }
     for (i = 0; i < DERIVED.length; i++) {
       if (dimEq(DERIVED[i].dims, d)) return { sym: DERIVED[i].sym, factor: DERIVED[i].factor, leftover: zeroDims() };
     }
@@ -449,17 +487,88 @@
     return { text: fmtNumber(q.v) + ' ' + dimString(q.d), base: null };
   }
 
+  /* The unit and multiplier a chart axis should use for values in `dims`, so a
+   * tick reads 10.4 rather than 1.04e-11. */
+  var AXIS_PREFIXES = [['G', 1e9], ['M', 1e6], ['k', 1e3], ['', 1], ['m', 1e-3], ['\u00b5', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15], ['a', 1e-18]];
+
+  function scaleFor(dims, maxAbs) {
+    if (dimIsEmpty(dims)) return { factor: 1, label: '' };
+    var u = displayUnit(dims);
+    if (!u) {
+      var pos = [];
+      var neg = [];
+      for (var i = 0; i < DIMS.length; i++) {
+        var k = DIMS[i];
+        var e = dims[k] || 0;
+        if (Math.abs(e) < 1e-9) continue;
+        var r = Math.round(e * 1e6) / 1e6;
+        if (r > 0) pos.push(Math.abs(r - 1) < 1e-9 ? k : k + '^' + r);
+        else neg.push(k + '^' + r);
+      }
+      return { factor: 1, label: pos.concat(neg).join('\u00b7') };
+    }
+    var v = maxAbs / u.factor;
+    var pick = ['', 1];
+    for (var j = 0; j < AXIS_PREFIXES.length; j++) {
+      var m = v / AXIS_PREFIXES[j][1];
+      if (Math.abs(m) >= 1 && Math.abs(m) < 1000) { pick = AXIS_PREFIXES[j]; break; }
+    }
+    var left = dimString(u.leftover);
+    return { factor: u.factor * pick[1], label: pick[0] + u.sym + (left ? '\u00b7' + left : '') };
+  }
+
+  /* ---------- conversion ("5 eV -> J") ---------- */
+
+  // The arrow has to be at the top level, so an arrow inside parentheses is
+  // left alone rather than silently splitting the expression.
+  function splitArrow(text) {
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (depth === 0) {
+        if (c === '\u2192') return { left: text.slice(0, i), right: text.slice(i + 1) };
+        if (c === '-' && text.charAt(i + 1) === '>') return { left: text.slice(0, i), right: text.slice(i + 2) };
+      }
+    }
+    return null;
+  }
+
+  // The right-hand side of "->" is a unit expression, and may also name a cell
+  // that holds a quantity ("-> step"), so it is parsed with the same env.
+  function parseTarget(text, env) {
+    var tokens = tokenize(text);
+    if (!tokens.length) throw new Error('nothing to convert to');
+    var P = new Parser(tokens, env);
+    var q = parseExpr(P);
+    if (P.peek()) throw new Error('unexpected "' + P.peek().v + '" in the unit after "->"');
+    return q;
+  }
+
   /* ---------- public entry point ---------- */
 
   /**
-   * Evaluate one cell against an environment of earlier definitions.
+   * Evaluate one expression against an environment of earlier definitions.
    * A leading "name =" defines a variable in env.
-   * Returns { ok, kind:'value'|'def', name, text, base, error }.
+   * A trailing "-> unit" shows the answer in that unit, and is refused when the
+   * dimensions do not match.
+   * Returns { ok, kind:'value'|'def', name, text, base, converted, quantity, error }.
    */
   function evaluate(src, env) {
     env = env || {};
     var text = String(src == null ? '' : src).trim();
     if (!text) return { ok: false, error: 'empty cell' };
+
+    var arrow = splitArrow(text);
+    var target = null;
+    if (arrow) {
+      target = arrow.right.trim();
+      text = arrow.left.trim();
+      if (!target) return { ok: false, error: 'nothing to convert to after "->"' };
+      if (!text) return { ok: false, error: 'nothing to convert before "->"' };
+    }
+
     try {
       var tokens = tokenize(text);
       if (!tokens.length) return { ok: false, error: 'empty cell' };
@@ -474,6 +583,22 @@
       var P = new Parser(tokens, env);
       var q = parseExpr(P);
       if (P.peek()) throw new Error('unexpected "' + P.peek().v + '"');
+
+      if (target) {
+        var tq = parseTarget(target, env);
+        if (!dimEq(q.d, tq.d)) throw new Error('cannot convert ' + unitLabel(q.d) + ' to "' + target + '"');
+        if (!isFinite(tq.v) || tq.v === 0) throw new Error('"' + target + '" is not a usable unit');
+        if (name) env[name] = q;
+        return {
+          ok: true,
+          kind: name ? 'def' : 'value',
+          name: name,
+          text: fmtNumber(q.v / tq.v) + ' ' + target,
+          base: formatQuantity(q).base,
+          quantity: q,
+          converted: target
+        };
+      }
 
       var fmt = formatQuantity(q);
       if (name) env[name] = q;
@@ -495,6 +620,10 @@
     formatQuantity: formatQuantity,
     fmtNumber: fmtNumber,
     dimString: dimString,
+    unitLabel: unitLabel,
+    scaleFor: scaleFor,
+    scalar: function (v) { return { v: v, d: zeroDims() }; },
+    constants: CONST,
     UNITS: UNITS
   };
 });

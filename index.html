@@ -23,7 +23,7 @@
       <button id="new-thread" class="ghost small" type="button">+ New</button>
     </div>
     <ul id="thread-list" class="thread-list"></ul>
-    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread.</p>
+    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread. The message box works things out too: start with <code>=</code>, or <code>/plot sin(x) x 0..6.28</code>.</p>
   </aside>
 
   <main class="main">
@@ -57,9 +57,10 @@
         <div id="cell-preview" class="cell-preview"><span class="hint">Type an expression with units, or @m9 to use another cell's value.</span></div>
       </div>
       <div class="composer-msg">
-        <textarea id="msg-input" rows="2" placeholder="Say something. Inline math like $k_B T$ works."></textarea>
+        <textarea id="msg-input" rows="2" placeholder="Say something, or = kB*310 K to work it out, or /plot sin(x) x 0..6.28 to chart it."></textarea>
         <button id="msg-send" type="button">Post</button>
       </div>
+      <div id="msg-preview" class="msg-preview"></div>
     </div>
   </main>
 </div>
