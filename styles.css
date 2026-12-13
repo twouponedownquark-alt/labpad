@@ -263,6 +263,9 @@ button.primary:hover { background: #2a54b8; }
 .msg-preview .hint b { font-weight: 600; color: var(--ink); }
 .msg-preview .base { color: var(--muted); }
 .msg-preview .plot { margin-top: 4px; max-width: 340px; }
+.msg-preview .pv-line { padding: 2px 0; }
+.msg-preview .pv-line .val { font-weight: 600; }
+.msg-preview .pv-hint { color: var(--muted); font-family: inherit; font-size: 12px; padding: 2px 0 2px 14px; }
 
 /* math */
 .math-block { margin: 6px 0; overflow-x: auto; }

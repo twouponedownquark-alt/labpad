@@ -203,20 +203,19 @@
             { id: 'm4', author: 'priya', at: '16:13', eval: { expr: '5 eV -> J', text: '8.011e-19 J', ok: true }, replies: [] },
             {
               id: 'm5', author: 'arjun', at: '16:18',
-              text: '`/plot` draws the expression instead of printing it. This one pulls the ceiling out of the kinesin thread with @t1.m9 and decays it over eight nanometres of travel:',
+              parts: [
+                { type: 'text', text: '`/plot` draws the expression inside the sentence it is written in. Here is the ceiling from @t1.m9 decaying over eight nanometres of travel,' },
+                { type: 'plot', expr: '@t1.m9 * exp(-x/2)', from: 0, to: 8 },
+                { type: 'text', text: 'and half of it is gone within about 1.4 nm, which is the point of the figure. The words on either side of the command are still words.' }
+              ],
               replies: []
             },
             {
-              id: 'm6', author: 'arjun', at: '16:19',
-              plot: { expr: '@t1.m9 * exp(-x/2)', from: 0, to: 8 },
-              replies: []
-            },
-            {
-              id: 'm7', author: 'you', at: '16:26',
+              id: 'm6', author: 'you', at: '16:26',
               text: 'And a conversion that cannot work is refused, rather than quietly giving me a number in the wrong units:',
               replies: []
             },
-            { id: 'm8', author: 'you', at: '16:27', eval: { expr: '5 eV -> m', ok: false, error: 'cannot convert J to "m"' }, replies: [] }
+            { id: 'm7', author: 'you', at: '16:27', eval: { expr: '5 eV -> m', ok: false, error: 'cannot convert J to "m"' }, replies: [] }
           ]
         }
       ]
@@ -479,6 +478,14 @@
     return out;
   }
 
+  function partHtml(part, thread) {
+    if (!part) return '';
+    if (part.type === 'text') return '<div class="msg-text">' + renderText(part.text, thread, false) + '</div>';
+    if (part.type === 'eval') return evalBlock(part, thread);
+    if (part.type === 'plot') return plotBlock(part, thread);
+    return '';
+  }
+
   function pinHtml(pin, thread) {
     var now = null;
     try {
@@ -503,6 +510,7 @@
     out += head(msg.author, msg.at);
     if (msg.pin) out += pinHtml(msg.pin, thread);
     if (msg.text) out += '<div class="msg-text">' + renderText(msg.text, thread, false) + '</div>';
+    if (msg.parts) msg.parts.forEach(function (part) { out += partHtml(part, thread); });
     if (msg.eval) out += evalBlock(msg.eval, thread);
     if (msg.plot) out += plotBlock(msg.plot, thread);
     if (msg.cell) out += cellHtml(msg, thread);
@@ -839,24 +847,93 @@
 
   var PLOT_N = 161;
 
-  function parseComposer(raw) {
-    var text = String(raw == null ? '' : raw).trim();
-    if (!text) return { kind: 'empty' };
-    if (text.charAt(0) === '=') return { kind: 'eval', expr: text.slice(1).trim() };
-    if (/^\/plot\b/.test(text)) return parsePlotCommand(text);
-    return { kind: 'text' };
+  // A message is a list of segments: prose, calculations and charts, in the
+  // order they were written.
+  //   a line starting with =   is a calculation
+  //   /plot <expr> x <a>..<b>  is a chart, and may sit inside a sentence,
+  //                            because the range is where the command ends
+  //   anything else            is prose
+  // Blank lines are ignored, since the text renderer collapses them anyway.
+
+  function parseMessage(raw) {
+    var text = String(raw == null ? '' : raw);
+    var segments = [];
+    text.split('\n').forEach(function (line) {
+      var t = line.trim();
+      if (!t) return;
+      if (t.charAt(0) === '=') {
+        segments.push({ type: 'eval', expr: t.slice(1).trim() });
+        return;
+      }
+      splitPlotLine(line, segments);
+    });
+    return segments;
   }
 
-  function parsePlotCommand(text) {
-    var rest = text.replace(/^\/plot\b/, '').trim();
+  function pushText(segments, text) {
+    if (!text || !text.trim()) return;
+    var last = segments[segments.length - 1];
+    if (last && last.type === 'text') last.text += text;
+    else segments.push({ type: 'text', text: text });
+  }
+
+  // Pull every /plot command out of one line. Text before, between and after
+  // the commands is kept, so the chart lands where the command was written.
+  function splitPlotLine(line, segments) {
+    var rest = line;
+    var guard = 0;
+    while (guard++ < 20) {
+      var m = /(^|\s)\/plot\b/.exec(rest);
+      if (!m) break;
+      var start = m.index + (m[1] ? m[1].length : 0);
+      var before = rest.slice(0, start);
+      var from = rest.slice(start);
+      var parsed = parsePlotAt(from);
+      pushText(segments, before);
+      if (parsed.error) {
+        segments.push({ type: 'plot', expr: parsed.expr || '', from: parsed.from, to: parsed.to, error: parsed.error });
+        return;
+      }
+      segments.push({ type: 'plot', expr: parsed.expr, from: parsed.from, to: parsed.to });
+      rest = from.slice(parsed.length);
+    }
+    pushText(segments, rest);
+  }
+
+  // The command ends at the end of the range, so anything after it is prose.
+  function parsePlotAt(text) {
+    var body = text.replace(/^\/plot\b/, '');
     var num = '(-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)';
-    var m = new RegExp('^([\\s\\S]+?)\\s+x\\s+' + num + '\\s*\\.\\.\\s*' + num + '$').exec(rest);
-    if (!m) return { kind: 'plot', error: 'a plot needs a range: /plot sin(x) x 0..6.28' };
+    var m = new RegExp('^\\s+([\\s\\S]*?[A-Za-z0-9_)\\u00b5\\u03bc\\u00c5\\u03a9\\u0127])\\s+x\\s+' + num + '\\s*\\.\\.\\s*' + num).exec(body);
+    if (!m) {
+      var tail = body.trim();
+      return {
+        error: tail
+          ? 'a plot needs a range: /plot sin(x) x 0..6.28'
+          : 'nothing to plot: /plot sin(x) x 0..6.28',
+        expr: tail.slice(0, 60)
+      };
+    }
     var from = parseFloat(m[2]);
     var to = parseFloat(m[3]);
-    if (!isFinite(from) || !isFinite(to)) return { kind: 'plot', error: 'the plot range needs two numbers, like x 0..10' };
-    if (!(to > from)) return { kind: 'plot', error: 'the plot range must run from low to high, not ' + m[2] + '..' + m[3] };
-    return { kind: 'plot', expr: m[1].trim(), from: from, to: to };
+    var length = (text.length - body.length) + m[0].length;
+    if (!isFinite(from) || !isFinite(to)) return { error: 'the plot range needs two numbers, like x 0..10', length: length };
+    if (!(to > from)) {
+      return { error: 'the plot range must run from low to high, not ' + m[2] + '..' + m[3], expr: m[1].trim(), from: from, to: to, length: length };
+    }
+    return { expr: m[1].trim(), from: from, to: to, length: length };
+  }
+
+  // A calculation is a whole line, so prose glued onto one is an error rather
+  // than a silent partial read. When the failure looks like words in the
+  // expression, the error says what to do instead.
+  function evalSegment(seg, thread) {
+    if (!seg.expr || !seg.expr.trim()) return { ok: false, error: 'nothing after "="' };
+    var res = evalComposerExpr(seg.expr, thread);
+    if (!res.ok && /^(unexpected |unknown name |the expression ends too early|missing )/.test(res.error || '')) {
+      res.hint = 'a calculation is a whole line: put the words before or after it on their own line.';
+    }
+    return res;
   }
 
   function evalComposerExpr(expr, thread) {
@@ -1029,59 +1106,74 @@
     var out = document.getElementById('msg-preview');
     if (!ta || !out) return;
     var thread = activeThread();
-    var cmd = parseComposer(ta.value);
-    if (cmd.kind === 'empty') {
+    var segments = parseMessage(ta.value);
+    if (!segments.length) {
       out.className = 'msg-preview';
-      out.innerHTML = '<span class="hint">Start a message with <b>=</b> to evaluate it, or <b>/plot sin(x) x 0..6.28</b> to chart it. ' +
+      out.innerHTML = '<span class="hint">Start a line with <b>=</b> to work something out, or write <b>/plot sin(x) x 0..6.28</b> anywhere in a sentence to chart it. ' +
         'Constants (kB, hbar, e, me, c, NA, R) and <b>5 eV -&gt; J</b> work here and in the cell box.</span>';
       return;
     }
-    if (cmd.kind === 'text') {
+    var html = '';
+    var failed = false;
+    segments.forEach(function (seg) {
+      if (seg.type === 'text') return;
+      if (seg.type === 'eval') {
+        var res = thread ? evalSegment(seg, thread) : { ok: false, error: 'no thread' };
+        if (res.ok) {
+          html += '<div class="pv-line"><span class="val">&#8594; ' + esc(res.text) + '</span>' +
+            (res.base ? ' <span class="base">&#183; SI base: ' + esc(res.base) + '</span>' : '') + '</div>';
+        } else {
+          failed = true;
+          html += '<div class="pv-line err"><span class="val">&#8594; ' + esc(res.error) + '</span>' +
+            (res.hint ? '<div class="pv-hint">' + esc(res.hint) + '</div>' : '') + '</div>';
+        }
+        return;
+      }
+      var plot = thread ? plotSamples(seg, thread) : { ok: false, error: 'no thread' };
+      if (!plot.ok) {
+        failed = true;
+        html += '<div class="pv-line err"><span class="val">&#8594; ' + esc(plot.error) + '</span></div>';
+        return;
+      }
+      html += plotBlock(plot, thread, window.innerWidth < 860 ? 96 : 128);
+    });
+    if (!html) {
       out.className = 'msg-preview';
       out.innerHTML = '';
       return;
     }
-    if (cmd.kind === 'eval') {
-      var res = thread ? evalComposerExpr(cmd.expr, thread) : { ok: false, error: 'no thread' };
-      out.className = 'msg-preview' + (res.ok ? '' : ' error');
-      out.innerHTML = res.ok
-        ? '<span class="val">&#8594; ' + esc(res.text) + '</span>' +
-          (res.base ? ' <span class="base">&#183; SI base: ' + esc(res.base) + '</span>' : '')
-        : '<span class="val">&#8594; ' + esc(res.error) + '</span>';
-      return;
-    }
-    var plot = thread ? plotSamples(cmd, thread) : { ok: false, error: 'no thread' };
-    if (!plot.ok) {
-      out.className = 'msg-preview error';
-      out.innerHTML = '<span class="val">&#8594; ' + esc(plot.error) + '</span>';
-      return;
-    }
-    out.className = 'msg-preview plot-preview';
-    out.innerHTML = plotBlock(plot, thread, window.innerWidth < 860 ? 96 : 128);
+    out.className = 'msg-preview' + (failed ? ' error' : '');
+    out.innerHTML = html;
   }
 
   function postComposer() {
     var ta = document.getElementById('msg-input');
     var thread = activeThread();
     if (!ta || !thread) return false;
-    var cmd = parseComposer(ta.value);
-    if (cmd.kind === 'empty') return false;
-    if (cmd.kind === 'text') {
-      addMessage(ta.value);
-    } else if (cmd.kind === 'eval') {
-      var res = evalComposerExpr(cmd.expr, thread);
-      addMessage(null, null, {
-        eval: res.ok
-          ? { expr: cmd.expr, text: res.text, ok: true }
-          : { expr: cmd.expr, ok: false, error: res.error }
-      });
+    var segments = parseMessage(ta.value);
+    if (!segments.length) return false;
+    if (segments.length === 1 && segments[0].type === 'text') {
+      addMessage(segments[0].text);
     } else {
-      var plot = plotSamples(cmd, thread);
-      addMessage(null, null, {
-        plot: plot.ok
-          ? { expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
-          : { expr: cmd.expr || '', from: cmd.from, to: cmd.to, error: plot.error }
+      var parts = segments.map(function (seg) {
+        if (seg.type === 'text') return { type: 'text', text: seg.text };
+        if (seg.type === 'eval') {
+          var res = evalSegment(seg, thread);
+          return res.ok
+            ? { type: 'eval', expr: seg.expr, ok: true, text: res.text }
+            : { type: 'eval', expr: seg.expr, ok: false, error: res.error + (res.hint ? ' ' + res.hint : '') };
+        }
+        var plot = plotSamples(seg, thread);
+        return plot.ok
+          ? { type: 'plot', expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
+          : { type: 'plot', expr: seg.expr || '', from: seg.from, to: seg.to, error: plot.error };
       });
+      if (parts.length === 1) {
+        // One command on its own keeps the simple shape the seeded threads use.
+        addMessage(null, null, parts[0].type === 'eval' ? { eval: parts[0] } : { plot: parts[0] });
+      } else {
+        addMessage(null, null, { parts: parts });
+      }
     }
     ta.value = '';
     replyTo = null;
@@ -1221,11 +1313,11 @@
     seed: seed,
     setState: function (s) { state = s; activeId = s.threads[0].id; view = 'thread'; editingDoc = null; render(); },
     composer: {
-      parse: parseComposer,
+      parse: parseMessage,
       evaluate: function (expr) { return evalComposerExpr(expr, activeThread()); },
       plot: function (expr) {
-        var cmd = parseComposer('/plot ' + expr);
-        return plotSamples(cmd, activeThread());
+        var seg = parseMessage('/plot ' + expr)[0];
+        return plotSamples(seg, activeThread());
       }
     },
     valueOf: function (threadId, handle) {

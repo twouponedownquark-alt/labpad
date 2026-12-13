@@ -71,6 +71,7 @@ The box at the bottom of a thread is the part people touch every minute, so the 
 | `= hbar -> J s` | `1.055e-34 J s`, in the unit that was asked for |
 | `= c -> m/s` | `2.998e8 m/s` |
 | `/plot sin(x) x 0..6.28` | a chart with axes, ticks and the curve, drawn inline |
+| `Here is the decay /plot exp(-x/2) x 0..8 and that is the figure.` | the same chart, drawn inside the sentence, with the words on both sides kept |
 | `/plot @t1.m9 * exp(-x/2) x 0..8` | the same, with the ceiling pulled from the kinesin thread and the axis labelled in pN |
 | anything else | posted as text, with `$...$` math as before |
 
@@ -80,7 +81,8 @@ The box at the bottom of a thread is the part people touch every minute, so the 
 
 Rules worth knowing:
 
-- **`=` has to be the first character.** A message that starts with `=` is a calculation; a message that contains one is a sentence. The same goes for `/plot`.
+- **A line that starts with `=` is a calculation**, and it has to be the whole line. Prose glued onto it is an error that says what to do, not a partial read that hands back a number for half a sentence. One message can still carry words and a calculation: put them on their own lines.
+- **`/plot` can sit inside a sentence.** The command ends where its range ends, so the words before and after it stay words and the chart is drawn where the command was written. Two commands in one message draw two charts, in order.
 - **`->` (or `→`) names the unit to show the answer in**, and refuses when the dimensions do not match: `5 eV -> m` comes back as `cannot convert J to "m"` rather than a number in the wrong units.
 - **A posted calculation keeps the value it was posted with.** If it points at a cell that has changed since, the post shows the new value next to the old one as `now ...`, the same way a pinned reply does. A calculation with no reference in it cannot drift.
 - **A posted chart keeps its 161 samples**, so it stays the chart that was posted rather than silently following a later edit.
@@ -160,7 +162,7 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 93 things, then writes the screenshots:
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 105 things, then writes the screenshots:
 
 - thread, message and cell counts, KaTeX nodes present, no raw-TeX fallbacks;
 - every number in the table above, including the reference rows;
@@ -175,9 +177,11 @@ Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so 
 - a posted calculation and a posted chart each surviving a reload, with the expression kept;
 - the chart itself: 161 samples, axes, ticks and grid lines drawn, and the curve checked against `sin(x)` at 0, π/2 and π rather than just looked at;
 - the plot errors: a backwards range, a missing range, and an expression whose units change with x;
+- a chart written inside a sentence: the command read out of the prose, the words after it kept, the chart in the position the command held, two charts in one message, and the posted curve checked against `cos(x)` at 0 and π;
+- a calculation with prose glued onto it: the preview says a calculation is a whole line, the error is not posted as a number, and a three-line message posts as text, calculation, text;
 - the constants resolving in the cell box (`kB`, `hbar`, `e`, `me`, `NA`, `c`, and `5 eV -> J`), and an unknown one failing;
 - the seeded composer thread: its chart starting at the 10.38 pN ceiling, and its posted values matching a fresh evaluation;
-- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, the documents tab working, the plot preview fitting the screen, and the composer not pushing the page into scrolling.
+- at a phone viewport (390x844): the thread strip, no sideways scroll, math and values rendering, the pinned reply visible, the documents tab working, the plot preview fitting the screen, the composer not pushing the page into scrolling, and a chart written inside a sentence rendering with its words at phone width.
 
 Point it at the deployed site instead of the local file with `LABPAD_URL=https://... node check.js`. It needs Chrome at `/usr/bin/google-chrome`.
 
