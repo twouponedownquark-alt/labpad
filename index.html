@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labpad - a shared computational scratchpad</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark">&#955;</span><span class="name">Labpad</span><span class="tag">shared computational scratchpad</span></div>
+  <div class="topbar-right">
+    <span class="pill">static demo &middot; no accounts</span>
+    <button id="reset" class="ghost" type="button">Reset demo data</button>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h2>Threads</h2>
+      <button id="new-thread" class="ghost small" type="button">+ New</button>
+    </div>
+    <ul id="thread-list" class="thread-list"></ul>
+    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units, and can use any name defined above them in the thread.</p>
+  </aside>
+
+  <main class="main">
+    <div class="thread-head">
+      <h1 id="thread-title" contenteditable="true" spellcheck="false"></h1>
+      <p id="thread-sub" class="thread-sub"></p>
+    </div>
+
+    <div id="messages" class="messages"></div>
+
+    <div class="composer">
+      <div class="composer-cell">
+        <div class="cell-row">
+          <span class="cell-prompt">=</span>
+          <input id="cell-input" type="text" spellcheck="false" autocomplete="off" placeholder="1.380649e-23 J/K * 310 K">
+          <button id="cell-add" type="button">Add cell</button>
+        </div>
+        <div id="cell-preview" class="cell-preview"><span class="hint">Type an expression with units. It evaluates as you type.</span></div>
+      </div>
+      <div class="composer-msg">
+        <textarea id="msg-input" rows="2" placeholder="Say something. Inline math like $k_B T$ works."></textarea>
+        <button id="msg-send" type="button">Post</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script src="units.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

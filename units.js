@@ -1,0 +1,500 @@
+/* units.js - a small unit-aware expression evaluator.
+ *
+ * Quantities are stored in SI base units: { v: <number in SI>, d: <dims map> }.
+ * Units are resolved with SI prefixes, and every operator checks dimensions, so
+ * "1 J + 1 K" is an error rather than a silent number.
+ *
+ * Works as a plain browser script (window.Units) and under node (module.exports).
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Units = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var DIMS = ['kg', 'm', 's', 'A', 'K', 'mol', 'cd'];
+
+  /* ---------- dimension helpers ---------- */
+
+  function zeroDims() {
+    var d = {};
+    for (var i = 0; i < DIMS.length; i++) d[DIMS[i]] = 0;
+    return d;
+  }
+
+  function dimAdd(a, b, sign) {
+    var d = zeroDims();
+    for (var i = 0; i < DIMS.length; i++) {
+      var k = DIMS[i];
+      d[k] = (a[k] || 0) + sign * (b[k] || 0);
+    }
+    return d;
+  }
+
+  function dimScale(a, n) {
+    var d = zeroDims();
+    for (var i = 0; i < DIMS.length; i++) d[DIMS[i]] = a[DIMS[i]] * n;
+    return d;
+  }
+
+  function dimIsEmpty(a) {
+    for (var i = 0; i < DIMS.length; i++) if (Math.abs(a[DIMS[i]]) > 1e-9) return false;
+    return true;
+  }
+
+  function dimEq(a, b) { return dimIsEmpty(dimAdd(a, b, -1)); }
+
+  function countDims(d) {
+    var n = 0;
+    for (var i = 0; i < DIMS.length; i++) if (Math.abs(d[DIMS[i]]) > 1e-9) n++;
+    return n;
+  }
+
+  function allNonPositive(d) {
+    for (var i = 0; i < DIMS.length; i++) if (d[DIMS[i]] > 1e-9) return false;
+    return true;
+  }
+
+  /* ---------- unit table ---------- */
+
+  var UNITS = {};
+
+  function defUnit(name, factor, dims) { UNITS[name] = { factor: factor, dims: dims }; }
+
+  function D(over) {
+    var d = zeroDims();
+    for (var k in over) d[k] = over[k];
+    return d;
+  }
+
+  var MASS = { kg: 1 }, LEN = { m: 1 }, TIME = { s: 1 }, TEMP = { K: 1 };
+  var ENERGY = { kg: 1, m: 2, s: -2 };
+  var FORCE = { kg: 1, m: 1, s: -2 };
+  var POWER = { kg: 1, m: 2, s: -3 };
+  var PRESSURE = { kg: 1, m: -1, s: -2 };
+
+  // SI base
+  defUnit('kg', 1, D(MASS));
+  defUnit('g', 1e-3, D(MASS));
+  defUnit('m', 1, D(LEN));
+  defUnit('s', 1, D(TIME));
+  defUnit('A', 1, D({ A: 1 }));
+  defUnit('K', 1, D(TEMP));
+  defUnit('mol', 1, D({ mol: 1 }));
+  defUnit('cd', 1, D({ cd: 1 }));
+
+  // time
+  defUnit('min', 60, D(TIME));
+  defUnit('h', 3600, D(TIME));
+  defUnit('hr', 3600, D(TIME));
+  defUnit('day', 86400, D(TIME));
+
+  // length
+  defUnit('Å', 1e-10, D(LEN));
+
+  // volume, concentration
+  defUnit('L', 1e-3, D({ m: 3 }));
+  defUnit('l', 1e-3, D({ m: 3 }));
+  defUnit('M', 1e3, D({ mol: 1, m: -3 })); // 1 mol/L = 1000 mol/m^3
+
+  // mechanical / electrical
+  defUnit('N', 1, D(FORCE));
+  defUnit('J', 1, D(ENERGY));
+  defUnit('W', 1, D(POWER));
+  defUnit('Pa', 1, D(PRESSURE));
+  defUnit('C', 1, D({ A: 1, s: 1 }));
+  defUnit('V', 1, D({ kg: 1, m: 2, s: -3, A: -1 }));
+  defUnit('ohm', 1, D({ kg: 1, m: 2, s: -3, A: -2 }));
+  defUnit('Ω', 1, D({ kg: 1, m: 2, s: -3, A: -2 }));
+  defUnit('F', 1, D({ kg: -1, m: -2, s: 4, A: 2 }));
+
+  // convenient non-SI
+  defUnit('bar', 1e5, D(PRESSURE));
+  defUnit('atm', 101325, D(PRESSURE));
+  defUnit('Torr', 101325 / 760, D(PRESSURE));
+  defUnit('cal', 4.184, D(ENERGY));
+  defUnit('eV', 1.602176634e-19, D(ENERGY));
+  defUnit('Da', 1.66053906660e-27, D(MASS));
+
+  // Units the formatter prefers when they match a result exactly.
+  var DERIVED = [
+    { sym: 'N', factor: 1, dims: D(FORCE) },
+    { sym: 'J', factor: 1, dims: D(ENERGY) },
+    { sym: 'W', factor: 1, dims: D(POWER) },
+    { sym: 'Pa', factor: 1, dims: D(PRESSURE) },
+    { sym: 'V', factor: 1, dims: D({ kg: 1, m: 2, s: -3, A: -1 }) },
+    { sym: 'C', factor: 1, dims: D({ A: 1, s: 1 }) },
+    { sym: 'ohm', factor: 1, dims: D({ kg: 1, m: 2, s: -3, A: -2 }) },
+    { sym: 'M', factor: 1e3, dims: D({ mol: 1, m: -3 }) }
+  ];
+
+  var PREFIXES = [
+    ['da', 1e1],
+    ['Y', 1e24], ['Z', 1e21], ['E', 1e18], ['P', 1e15], ['T', 1e12], ['G', 1e9],
+    ['M', 1e6], ['k', 1e3], ['h', 1e2], ['d', 1e-1], ['c', 1e-2], ['m', 1e-3],
+    ['µ', 1e-6], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15],
+    ['a', 1e-18], ['z', 1e-21], ['y', 1e-24]
+  ];
+
+  function lookupUnit(name) {
+    if (Object.prototype.hasOwnProperty.call(UNITS, name)) return UNITS[name];
+    for (var i = 0; i < PREFIXES.length; i++) {
+      var p = PREFIXES[i][0];
+      if (name.length > p.length && name.slice(0, p.length) === p) {
+        var rest = name.slice(p.length);
+        if (Object.prototype.hasOwnProperty.call(UNITS, rest)) {
+          var u = UNITS[rest];
+          return { factor: u.factor * PREFIXES[i][1], dims: u.dims };
+        }
+      }
+    }
+    return null;
+  }
+
+  var CONSTANTS = {
+    pi: Math.PI,
+    N_A: 6.02214076e23 // 1/mol, handled as a quantity below
+  };
+
+  /* ---------- tokenizer ---------- */
+
+  var SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+
+  function normalize(src) {
+    var s = String(src);
+    s = s.replace(/⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, function (_m, digits) {
+      return '^-' + digits.split('').map(function (c) { return SUP[c]; }).join('');
+    });
+    s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, function (m) {
+      return '^' + m.split('').map(function (c) { return SUP[c]; }).join('');
+    });
+    s = s.replace(/[·×⋅]/g, '*');
+    s = s.replace(/[−–—]/g, '-');
+    s = s.replace(/[∕]/g, '/');
+    return s;
+  }
+
+  function tokenize(src) {
+    var s = normalize(src);
+    var tokens = [];
+    var i = 0;
+    var NUM = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
+    var ID = /^[A-Za-zµμÅΩ_][A-Za-z0-9µμÅΩ_]*/;
+    while (i < s.length) {
+      var c = s[i];
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\u00a0') { i++; continue; }
+      var rest = s.slice(i);
+      var m = NUM.exec(rest);
+      if (m) { tokens.push({ type: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
+      m = ID.exec(rest);
+      if (m) { tokens.push({ type: 'id', name: m[0], v: m[0] }); i += m[0].length; continue; }
+      if ('+-*/^(),='.indexOf(c) >= 0) { tokens.push({ type: 'op', v: c }); i++; continue; }
+      throw new Error('unexpected character "' + c + '"');
+    }
+    return tokens;
+  }
+
+  /* ---------- parser / evaluator ---------- */
+
+  function Parser(tokens, env) {
+    this.t = tokens;
+    this.i = 0;
+    this.env = env;
+  }
+  Parser.prototype.peek = function () { return this.t[this.i]; };
+  Parser.prototype.next = function () { return this.t[this.i++]; };
+
+  function mulDiv(a, b, op) {
+    if (op === '*') return { v: a.v * b.v, d: dimAdd(a.d, b.d, 1) };
+    if (b.v === 0) throw new Error('division by zero');
+    return { v: a.v / b.v, d: dimAdd(a.d, b.d, -1) };
+  }
+
+  function parseExpr(P) {
+    var left = parseTerm(P);
+    for (;;) {
+      var t = P.peek();
+      if (!t || (t.v !== '+' && t.v !== '-')) break;
+      P.next();
+      var right = parseTerm(P);
+      if (!dimEq(left.d, right.d)) {
+        throw new Error('cannot ' + (t.v === '+' ? 'add' : 'subtract') + ' ' +
+          unitLabel(left.d) + ' and ' + unitLabel(right.d));
+      }
+      left = { v: t.v === '+' ? left.v + right.v : left.v - right.v, d: left.d };
+    }
+    return left;
+  }
+
+  // Implicit multiplication ("8 nm", "2 pi", "3 (2+1)") binds tighter than
+  // * and /, so "1 / 1 pN" divides by one piconewton rather than multiplying.
+  function parseImplicit(P) {
+    var left = parseUnary(P);
+    for (;;) {
+      var t = P.peek();
+      if (t && (t.type === 'num' || t.type === 'id' || t.v === '(')) {
+        left = mulDiv(left, parseUnary(P), '*');
+      } else {
+        return left;
+      }
+    }
+  }
+
+  function parseTerm(P) {
+    var left = parseImplicit(P);
+    for (;;) {
+      var t = P.peek();
+      if (!t) break;
+      if (t.v === '*' || t.v === '/') {
+        P.next();
+        left = mulDiv(left, parseImplicit(P), t.v);
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  function parseUnary(P) {
+    var t = P.peek();
+    if (t && (t.v === '-' || t.v === '+')) {
+      P.next();
+      var q = parseUnary(P);
+      return t.v === '-' ? { v: -q.v, d: q.d } : q;
+    }
+    return parsePower(P);
+  }
+
+  function parsePower(P) {
+    var base = parsePrimary(P);
+    if (P.peek() && P.peek().v === '^') {
+      P.next();
+      var ex = parseUnary(P);
+      if (!dimIsEmpty(ex.d)) throw new Error('an exponent must be dimensionless, got ' + unitLabel(ex.d));
+      if (Math.abs(base.v) === 0 && ex.v <= 0) throw new Error('0 raised to a non-positive power');
+      return { v: Math.pow(base.v, ex.v), d: dimScale(base.d, ex.v) };
+    }
+    return base;
+  }
+
+  function parsePrimary(P) {
+    var t = P.next();
+    if (!t) throw new Error('the expression ends too early');
+    if (t.type === 'num') return { v: t.v, d: zeroDims() };
+    if (t.v === '(') {
+      var inner = parseExpr(P);
+      var close = P.next();
+      if (!close || close.v !== ')') throw new Error('missing a closing ")"');
+      return inner;
+    }
+    if (t.type === 'id') {
+      var name = t.name;
+      if (P.peek() && P.peek().v === '(') {
+        P.next();
+        var args = [];
+        if (P.peek() && P.peek().v !== ')') {
+          args.push(parseExpr(P));
+          while (P.peek() && P.peek().v === ',') { P.next(); args.push(parseExpr(P)); }
+        }
+        var end = P.next();
+        if (!end || end.v !== ')') throw new Error('missing a closing ")" after ' + name);
+        return callFunc(name, args);
+      }
+      if (Object.prototype.hasOwnProperty.call(P.env, name)) return P.env[name];
+      if (name === 'pi') return { v: Math.PI, d: zeroDims() };
+      if (name === 'N_A') return { v: 6.02214076e23, d: D({ mol: -1 }) };
+      var u = lookupUnit(name);
+      if (u) return { v: u.factor, d: u.dims };
+      throw new Error('unknown name "' + name + '" (no such cell above, and not a unit)');
+    }
+    throw new Error('unexpected "' + t.v + '"');
+  }
+
+  function callFunc(name, args) {
+    var a = args[0];
+    function arity(n) { if (args.length !== n) throw new Error(name + '() takes ' + n + ' argument' + (n === 1 ? '' : 's')); }
+    function plain(x) {
+      if (!dimIsEmpty(x.d)) throw new Error(name + '() needs a dimensionless argument, got ' + unitLabel(x.d));
+      return x.v;
+    }
+    switch (name) {
+      case 'sqrt':
+        arity(1);
+        if (a.v < 0) throw new Error('sqrt() of a negative number');
+        for (var i = 0; i < DIMS.length; i++) {
+          var e = a.d[DIMS[i]];
+          if (Math.abs(e - Math.round(e)) > 1e-9 || Math.round(e) % 2 !== 0) {
+            throw new Error('sqrt() needs even unit exponents, got ' + unitLabel(a.d));
+          }
+        }
+        return { v: Math.sqrt(a.v), d: dimScale(a.d, 0.5) };
+      case 'exp': arity(1); return { v: Math.exp(plain(a)), d: zeroDims() };
+      case 'ln': arity(1); return { v: Math.log(plain(a)), d: zeroDims() };
+      case 'log10':
+      case 'log': arity(1); return { v: Math.log10(plain(a)), d: zeroDims() };
+      case 'abs': arity(1); return { v: Math.abs(a.v), d: a.d };
+      case 'sin': arity(1); return { v: Math.sin(plain(a)), d: zeroDims() };
+      case 'cos': arity(1); return { v: Math.cos(plain(a)), d: zeroDims() };
+      case 'tan': arity(1); return { v: Math.tan(plain(a)), d: zeroDims() };
+      default: throw new Error('unknown function "' + name + '()"');
+    }
+  }
+
+  /* ---------- formatting ---------- */
+
+  function fmtNumber(x) {
+    if (!isFinite(x)) return String(x);
+    var a = Math.abs(x);
+    if (a === 0) return '0';
+    if (a >= 1e-4 && a < 1e6) {
+      var s = x.toPrecision(4);
+      if (s.indexOf('e') >= 0) s = String(parseFloat(s));
+      if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+      return s;
+    }
+    var exp = Math.floor(Math.log10(a));
+    var mant = x / Math.pow(10, exp);
+    if (Math.abs(mant) >= 10) { mant /= 10; exp += 1; }
+    if (Math.abs(mant) < 1) { mant *= 10; exp -= 1; }
+    var ms = mant.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+    return ms + 'e' + exp;
+  }
+
+  function dimString(d) {
+    var pos = [];
+    var neg = [];
+    for (var i = 0; i < DIMS.length; i++) {
+      var k = DIMS[i];
+      var e = d[k];
+      if (Math.abs(e) < 1e-9) continue;
+      var r = Math.round(e * 1e6) / 1e6;
+      var piece = Math.abs(r - 1) < 1e-9 ? k : k + '^' + r;
+      if (r > 0) pos.push(piece); else neg.push(piece);
+    }
+    return pos.concat(neg).join('·');
+  }
+
+  function unitLabel(d) {
+    if (dimIsEmpty(d)) return 'a plain number';
+    var u = displayUnit(d);
+    if (u) {
+      var left = dimString(u.leftover);
+      return left ? u.sym + '·' + left : u.sym;
+    }
+    return dimString(d);
+  }
+
+  var COMMON_PREFIXES = [['G', 1e9], ['M', 1e6], ['k', 1e3], ['m', 1e-3], ['µ', 1e-6], ['n', 1e-9], ['p', 1e-12]];
+
+  function autoPrefix(v, sym, power) {
+    var e = power || 1;
+    if (sym === 'kg') return { v: v, sym: sym };
+    var a = Math.abs(v);
+    if (a === 0 || (a >= 1 && a < 1000)) return { v: v, sym: sym };
+    for (var i = 0; i < COMMON_PREFIXES.length; i++) {
+      var m = v / Math.pow(COMMON_PREFIXES[i][1], e);
+      if (Math.abs(m) >= 1 && Math.abs(m) < 1000) return { v: m, sym: COMMON_PREFIXES[i][0] + sym };
+    }
+    return { v: v, sym: sym };
+  }
+
+  // Choose the unit a result is shown in: an exact derived unit, else a derived
+  // unit plus leftover negative exponents ("J·mol^-1"), else base units.
+  function displayUnit(d) {
+    var i, j;
+    for (i = 0; i < DERIVED.length; i++) {
+      if (dimEq(DERIVED[i].dims, d)) return { sym: DERIVED[i].sym, factor: DERIVED[i].factor, leftover: zeroDims() };
+    }
+    var baseCount = countDims(d);
+    var best = null;
+    for (i = 0; i < DERIVED.length; i++) {
+      var rem = dimAdd(d, DERIVED[i].dims, -1);
+      if (!allNonPositive(rem)) continue;
+      var c = countDims(rem);
+      if (c < baseCount && (!best || c < best.count)) {
+        best = { sym: DERIVED[i].sym, factor: DERIVED[i].factor, leftover: rem, count: c };
+      }
+    }
+    if (best) return best;
+    return null;
+  }
+
+  function formatQuantity(q) {
+    if (dimIsEmpty(q.d)) return { text: fmtNumber(q.v), base: null };
+    var u = displayUnit(q.d);
+    if (u) {
+      var val = q.v / u.factor;
+      var p = autoPrefix(val, u.sym);
+      var left = dimString(u.leftover);
+      var sym = left ? p.sym + '·' + left : p.sym;
+      return { text: fmtNumber(p.v) + ' ' + sym, base: fmtNumber(q.v) + ' ' + dimString(q.d) };
+    }
+    // Base units only: prefix the one unit in the numerator, if there is one.
+    var pos = [];
+    var neg = [];
+    for (var j = 0; j < DIMS.length; j++) {
+      var k = DIMS[j];
+      var e = q.d[k];
+      if (Math.abs(e) < 1e-9) continue;
+      var r = Math.round(e * 1e6) / 1e6;
+      if (r > 0) pos.push({ sym: k, exp: r });
+      else neg.push(k + '^' + r);
+    }
+    if (pos.length === 1 && Math.abs(pos[0].exp - Math.round(pos[0].exp)) < 1e-9) {
+      var lead = pos[0];
+      var pp = autoPrefix(q.v, lead.sym, lead.exp);
+      var sym2 = Math.abs(lead.exp) === 1 ? pp.sym : pp.sym + '^' + lead.exp;
+      return { text: fmtNumber(pp.v) + ' ' + [sym2].concat(neg).join('·'), base: null };
+    }
+    return { text: fmtNumber(q.v) + ' ' + dimString(q.d), base: null };
+  }
+
+  /* ---------- public entry point ---------- */
+
+  /**
+   * Evaluate one cell against an environment of earlier definitions.
+   * A leading "name =" defines a variable in env.
+   * Returns { ok, kind:'value'|'def', name, text, base, error }.
+   */
+  function evaluate(src, env) {
+    env = env || {};
+    var text = String(src == null ? '' : src).trim();
+    if (!text) return { ok: false, error: 'empty cell' };
+    try {
+      var tokens = tokenize(text);
+      if (!tokens.length) return { ok: false, error: 'empty cell' };
+
+      var name = null;
+      if (tokens.length > 2 && tokens[0].type === 'id' && tokens[1].v === '=') {
+        name = tokens[0].name;
+        tokens = tokens.slice(2);
+        if (!tokens.length) return { ok: false, error: 'nothing to the right of "="' };
+      }
+
+      var P = new Parser(tokens, env);
+      var q = parseExpr(P);
+      if (P.peek()) throw new Error('unexpected "' + P.peek().v + '"');
+
+      var fmt = formatQuantity(q);
+      if (name) env[name] = q;
+      return {
+        ok: true,
+        kind: name ? 'def' : 'value',
+        name: name,
+        text: fmt.text,
+        base: fmt.base,
+        quantity: q
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
+  }
+
+  return {
+    evaluate: evaluate,
+    formatQuantity: formatQuantity,
+    fmtNumber: fmtNumber,
+    dimString: dimString,
+    UNITS: UNITS
+  };
+});
