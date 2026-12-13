@@ -126,7 +126,7 @@ class CDP {
       };
     `);
     check('page title', boot.title.includes('Labpad'), boot.title);
-    check('five threads in the sidebar', boot.threads === 5, boot.threads + ' threads');
+    check('six threads in the sidebar', boot.threads === 6, boot.threads + ' threads');
     check('thread 1 renders 17 message nodes and 12 cells', boot.messages === 17 && boot.cells === 12, boot.messages + ' msg nodes, ' + boot.cells + ' cells');
     check('KaTeX rendered math', boot.katex > 0 && boot.fallback === 0, boot.katex + ' katex nodes, ' + boot.fallback + ' fallbacks');
     check('kinesin ceiling = 10.38 pN', boot.outputs.some(o => o.includes('10.38 pN')), boot.outputs.join(' | '));
@@ -393,6 +393,172 @@ class CDP {
     `);
     check('delete survives a reload', !afterDeleteReload.includes('Reagent check'), afterDeleteReload.join(' | '));
 
+    /* -------------------------------------------------------- the message box */
+
+    const composerPreview = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[0].click();
+      await new Promise(r => setTimeout(r, 200));
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      const set = (v) => { ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); return { text: out.textContent.replace(/\\s+/g, ' ').trim(), cls: out.className }; };
+      const idle = set('');
+      const kT = set('= kB * 310 K');
+      const conv = set('= 5 eV -> J');
+      const bad = set('= 5 eV -> m');
+      const unknown = set('= zz_bogus * 1 J');
+      const plain = set('just a sentence about $k_B T$');
+      set('');
+      return { idle: idle.text, kT, conv, bad, unknown, plain: plain.text, plainCls: plain.cls };
+    `);
+    check('composer hint names the syntax', /evaluate/.test(composerPreview.idle) && /plot/.test(composerPreview.idle), composerPreview.idle.slice(0, 90));
+    check('composer evaluates kB*310 K live', /4\.28e-21 J/.test(composerPreview.kT.text) && !composerPreview.kT.cls.includes('error'), composerPreview.kT.text);
+    check('composer converts 5 eV -> J live', /8\.01\de-19 J/.test(composerPreview.conv.text), composerPreview.conv.text);
+    check('composer refuses a conversion with the wrong dimensions', composerPreview.bad.cls.includes('error') && /cannot convert/.test(composerPreview.bad.text), composerPreview.bad.text);
+    check('composer refuses an unknown name', composerPreview.unknown.cls.includes('error') && /unknown name/.test(composerPreview.unknown.text), composerPreview.unknown.text);
+    check('plain prose is not evaluated', composerPreview.plain === '' && !composerPreview.plainCls.includes('error'), JSON.stringify([composerPreview.plain, composerPreview.plainCls]));
+
+    const posted = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const before = document.querySelectorAll('#messages .msg').length;
+      ta.value = '= 5 eV -> J';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 250));
+      const msgs = document.querySelectorAll('#messages .msg');
+      const last = msgs[msgs.length - 1];
+      const block = last.querySelector('.msg-eval');
+      return {
+        before,
+        after: msgs.length,
+        cleared: ta.value,
+        expr: block ? block.querySelector('code').textContent : '',
+        eq: block ? (block.querySelector('.cell-eq') ? block.querySelector('.cell-eq').textContent : '') : '',
+        val: block ? block.querySelector('.cell-out .val').textContent : '',
+        cls: block ? block.className : 'no block'
+      };
+    `);
+    check('a posted calculation becomes a message', posted.after === posted.before + 1 && /8\.011e-19 J/.test(posted.val), posted.val);
+    check('the post keeps the expression it came from', posted.expr.trim() === '5 eV -> J' && posted.eq === '=', posted.expr + ' | eq ' + posted.eq);
+    check('the composer clears after posting', posted.cleared === '' && !posted.cls.includes('err'), JSON.stringify(posted.cleared));
+
+    const plotPreview = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      const out = document.getElementById('msg-preview');
+      const set = (v) => { ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); return out; };
+      const ok = set('/plot sin(x) x 0..6.28');
+      const path = ok.querySelector('.plot-curve');
+      const got = {
+        svg: !!ok.querySelector('svg'),
+        points: path ? (path.getAttribute('d').match(/[ML]/g) || []).length : 0,
+        ticks: Array.from(ok.querySelectorAll('.plot-tick')).map(t => t.textContent),
+        grid: ok.querySelectorAll('.plot-grid').length
+      };
+      set('/plot sin(x) x 5..1');
+      const badText = out.textContent.replace(/\\s+/g, ' ').trim();
+      const badCls = out.className;
+      set('/plot sin(x)');
+      const malformedText = out.textContent.replace(/\\s+/g, ' ').trim();
+      set('/plot 1 J + x x 0..1');
+      const unitErr = out.textContent.replace(/\\s+/g, ' ').trim();
+      set('');
+      return {
+        svg: got.svg, points: got.points, ticks: got.ticks, grid: got.grid,
+        badText, badCls, malformedText, unitErr
+      };
+    `);
+    check('plot preview draws a curve', plotPreview.svg && plotPreview.points > 100, plotPreview.points + ' path points');
+    check('plot draws axes and ticks', plotPreview.ticks.length >= 8 && plotPreview.grid >= 8, plotPreview.ticks.join(' ') + ' | ' + plotPreview.grid + ' grid lines');
+    check('plot refuses a backwards range', plotPreview.badCls.includes('error') && /low to high/.test(plotPreview.badText), plotPreview.badText);
+    check('plot refuses a missing range', /needs a range/.test(plotPreview.malformedText), plotPreview.malformedText);
+    check('plot refuses an expression whose units change with x', /cannot add/.test(plotPreview.unitErr), plotPreview.unitErr);
+
+    const postedPlot = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      ta.value = '/plot sin(x) x 0..6.2832';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(r => setTimeout(r, 300));
+      const blocks = Array.from(document.querySelectorAll('#messages .msg .plot'));
+      const last = blocks[blocks.length - 1];
+      const st = window.Labpad.getState().threads[0];
+      const msg = st.messages[st.messages.length - 1];
+      const pts = msg.plot ? msg.plot.samples : [];
+      const at = (xv) => { let best = null; pts.forEach(p => { if (p[1] !== null && (best === null || Math.abs(p[0] - xv) < Math.abs(best[0] - xv))) best = p; }); return best ? best[1] : null; };
+      return {
+        blocks: blocks.length,
+        svg: last ? !!last.querySelector('svg') : false,
+        points: last ? (last.querySelector('.plot-curve').getAttribute('d').match(/[ML]/g) || []).length : 0,
+        n: pts.length,
+        y0: at(0), yhalf: at(Math.PI / 2), ypi: at(Math.PI),
+        ticks: last ? Array.from(last.querySelectorAll('.plot-tick')).map(t => t.textContent) : []
+      };
+    `);
+    check('a posted plot renders inline', postedPlot.svg && postedPlot.points > 100, postedPlot.points + ' path points');
+    check('a posted plot keeps its samples', postedPlot.n === 161, postedPlot.n + ' samples');
+    check('the drawn curve is sin(x)', Math.abs(postedPlot.y0) < 1e-9 && Math.abs(postedPlot.yhalf - 1) < 2e-3 && Math.abs(postedPlot.ypi) < 1e-3, JSON.stringify([postedPlot.y0, postedPlot.yhalf, postedPlot.ypi]));
+
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2200);
+    const afterPostReload = await cdp.evaluate(`
+      const evs = Array.from(document.querySelectorAll('#messages .msg-eval'));
+      const plots = Array.from(document.querySelectorAll('#messages .msg .plot'));
+      const last = evs[evs.length - 1];
+      return {
+        evals: evs.length,
+        val: last ? last.querySelector('.cell-out .val').textContent : '',
+        plots: plots.length,
+        plotPoints: plots.length ? (plots[plots.length - 1].querySelector('.plot-curve').getAttribute('d').match(/[ML]/g) || []).length : 0
+      };
+    `);
+    check('a posted calculation survives a reload', /8\.011e-19 J/.test(afterPostReload.val), afterPostReload.val);
+    check('a posted plot survives a reload', afterPostReload.plots >= 1 && afterPostReload.plotPoints > 100, afterPostReload.plots + ' plots, ' + afterPostReload.plotPoints + ' points');
+
+    /* -------------------------------------------- constants in the cell box */
+
+    const consts = await cdp.evaluate(`
+      const inp = document.getElementById('cell-input');
+      const out = document.getElementById('cell-preview');
+      const set = (v) => { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); return out.textContent.replace(/\\s+/g, ' ').trim(); };
+      const r = { kB: set('kB'), hbar: set('hbar'), e: set('e'), me: set('me'), NA: set('NA'), c: set('c -> m/s'), conv: set('5 eV -> J'), bad: set('zz_bogus') };
+      set('');
+      return r;
+    `);
+    check('kB and hbar resolve in the cell box', /1\.381e-23 J.K\^-1/.test(consts.kB) && /1\.055e-34 J.s/.test(consts.hbar), consts.kB + ' | ' + consts.hbar);
+    check('e, me and NA resolve in the cell box', /1\.602e-19 C/.test(consts.e) && /9\.109e-31 kg/.test(consts.me) && /6\.022e23 mol\^-1/.test(consts.NA), [consts.e, consts.me, consts.NA].join(' | '));
+    check('c converts to m/s in the cell box', /2\.998e8 m\/s/.test(consts.c), consts.c);
+    check('5 eV -> J in the cell box', /8\.011e-19 J/.test(consts.conv), consts.conv);
+    check('an unknown constant is an error, not a number', /unknown name/.test(consts.bad), consts.bad);
+
+    /* ------------------------------------------- the seeded composer thread */
+
+    const seededBox = await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 300));
+      const blocks = Array.from(document.querySelectorAll('#messages .plot'));
+      const chart = blocks[0];
+      const st = window.Labpad.getState().threads[5];
+      const msg = st.messages.find(m => m.plot);
+      const honest = st.messages.filter(m => m.eval && m.eval.ok).map(m => {
+        const now = window.Labpad.composer.evaluate(m.eval.expr);
+        return { expr: m.eval.expr, stored: m.eval.text, now: now.ok ? now.text : 'ERR ' + now.error };
+      });
+      return {
+        title: document.querySelector('#thread-title').textContent,
+        blocks: blocks.length,
+        unit: chart && chart.querySelector('.plot-unit') ? chart.querySelector('.plot-unit').textContent : '',
+        cap: chart ? chart.querySelector('.plot-cap').textContent.replace(/\\s+/g, ' ').trim() : '',
+        y0: msg && msg.plot && msg.plot.samples ? msg.plot.samples[0][1] : null,
+        evals: Array.from(document.querySelectorAll('#messages .msg-eval')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+        honest
+      };
+    `);
+    check('seeded composer thread exists', /message box/.test(seededBox.title), seededBox.title);
+    check('seeded chart is drawn with its unit', seededBox.blocks >= 1 && /pN/.test(seededBox.unit), seededBox.unit + ' | ' + seededBox.cap);
+    check('seeded chart starts at the kinesin ceiling (10.38 pN)', seededBox.y0 !== null && Math.abs(seededBox.y0 - 1.038e-11) / 1.038e-11 < 0.01, String(seededBox.y0));
+    check('seeded thread shows evaluated posts', seededBox.evals.some(e => /4\.28e-21 J/.test(e)) && seededBox.evals.some(e => /8\.011e-19 J/.test(e)), seededBox.evals.join(' | '));
+    check('seeded thread shows the refused conversion', seededBox.evals.some(e => /cannot convert J to "m"/.test(e)), seededBox.evals.join(' | '));
+    check('seeded posts agree with a fresh evaluation', seededBox.honest.length >= 2 && seededBox.honest.every(r => r.stored === r.now), JSON.stringify(seededBox.honest));
+
     /* ------------------------------------------------------------ screenshots */
 
     const shot = {};
@@ -431,6 +597,25 @@ class CDP {
     await gotoThread(3, '[data-msg="m4"]', 'v_max / K_M');
     shot.err = await cdp.shot(path.join(OUT, 'units-error.png'));
 
+    await cdp.evaluate(`
+      document.getElementById('tab-thread').click();
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 250));
+      const box = document.getElementById('messages');
+      const el = document.querySelector('[data-msg="m5"]');
+      if (el) box.scrollTop = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
+      const cellInp = document.getElementById('cell-input');
+      cellInp.value = '';
+      cellInp.dispatchEvent(new Event('input', { bubbles: true }));
+      const ta = document.getElementById('msg-input');
+      ta.value = '= kB * 310 K';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      return true;
+    `);
+    await sleep(350);
+    shot.composer = await cdp.shot(path.join(OUT, 'composer.png'));
+
     /* ---------------------------------------------------------------- phone */
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -461,7 +646,7 @@ class CDP {
         pins: Array.from(document.querySelectorAll('#messages .pin')).map(e => e.textContent.replace(/\\s+/g, ' ').trim())
       };
     `);
-    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 5, mobile.strip + ', ' + mobile.threads + ' threads');
+    check('phone: thread strip visible', mobile.strip !== 'none' && mobile.threads === 6, mobile.strip + ', ' + mobile.threads + ' threads');
     check('phone: no sideways scroll', !mobile.overflow, 'scrollWidth vs vw ' + mobile.vw);
     check('phone: math and cells render', mobile.katex > 0 && mobile.vals.some(v => v.includes('10.38 pN')), mobile.cells + ' cells');
     check('phone: pinned reply visible', mobile.pins.some(p => p.includes('@m9')), mobile.pins.join(' | '));
@@ -480,6 +665,48 @@ class CDP {
       };
     `);
     check('phone: documents tab works', mobileDocs.visible && !mobileDocs.overflow && mobileDocs.live.length >= 3, JSON.stringify(mobileDocs.live));
+
+    const mobileComposer = await cdp.evaluate(`
+      document.getElementById('tab-thread').click();
+      await new Promise(r => setTimeout(r, 200));
+      const ta = document.getElementById('msg-input');
+      ta.value = '/plot sin(x) x 0..6.28';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 250));
+      const svg = document.querySelector('#msg-preview svg');
+      const box = svg ? svg.getBoundingClientRect() : null;
+      const after = {
+        svg: !!svg,
+        width: box ? Math.round(box.width) : 0,
+        height: box ? Math.round(box.height) : 0,
+        vw: window.innerWidth,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        docScroll: document.documentElement.scrollHeight > window.innerHeight + 1
+      };
+      ta.value = '= 5 eV -> J';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      after.evalText = document.getElementById('msg-preview').textContent.replace(/\s+/g, ' ').trim();
+      ta.value = '';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return after;
+    `);
+    check('phone: plot preview fits the screen', mobileComposer.svg && mobileComposer.width <= mobileComposer.vw && !mobileComposer.overflow, mobileComposer.width + 'x' + mobileComposer.height + ' of ' + mobileComposer.vw);
+    check('phone: composer evaluates without scrolling the page', !mobileComposer.docScroll && /8\.011e-19 J/.test(mobileComposer.evalText), mobileComposer.evalText);
+
+    await cdp.evaluate(`
+      document.querySelectorAll('#thread-list button')[5].click();
+      await new Promise(r => setTimeout(r, 300));
+      const box = document.getElementById('messages');
+      const el = document.querySelector('[data-msg="m6"]');
+      if (el) box.scrollTop = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+      const ta = document.getElementById('msg-input');
+      ta.value = '= 5 eV -> J';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+      return true;
+    `);
+    await sleep(300);
+    shot.phoneComposer = await cdp.shot(path.join(OUT, 'mobile-chatbox.png'));
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 
     const pass = checks.filter(c => c.pass).length;

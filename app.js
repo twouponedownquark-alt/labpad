@@ -1,11 +1,12 @@
 /* app.js - Labpad: threaded messages, LaTeX, unit-aware cells, cell references,
- * per-thread documents, and results shared between threads.
+ * per-thread documents, results shared between threads, and a message box that
+ * evaluates, plots and converts on its own.
  * Static single page: state lives in memory and in localStorage. No backend.
  */
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v2';
+  var STORE = 'labpad.v3';
 
   // @m9 (a cell in this thread) or @t1.m9 / @t1.F_ceiling (a cell in another thread)
   var REF_RE = /@([A-Za-z][A-Za-z0-9_-]*)(?:\.([A-Za-z][A-Za-z0-9_-]*))?/g;
@@ -181,6 +182,41 @@
             },
             { id: 'm5', author: 'arjun', at: '15:06', cell: 'step_then = @t1.m8', replies: [] },
             { id: 'm6', author: 'arjun', at: '15:07', cell: 'step_now = @t1.step', replies: [] }
+          ]
+        },
+        {
+          id: 't6',
+          title: 'The message box itself: evaluate, plot, convert',
+          docs: [],
+          messages: [
+            {
+              id: 'm1', author: 'priya', at: '16:10',
+              text: 'Everything in this thread happens in the message box, with no cell needed. Start a message with `=` and it is worked out with units before you post it, and the post keeps the number it was posted with.',
+              replies: []
+            },
+            { id: 'm2', author: 'priya', at: '16:11', eval: { expr: 'kB * 310 K', text: '4.28e-21 J', ok: true }, replies: [] },
+            {
+              id: 'm3', author: 'priya', at: '16:12',
+              text: 'The constants are built in, so nothing has to be defined above: `kB`, `hbar`, `e`, `me`, `c`, `NA`, `R`, `G`, `eps0`. And `->` puts the answer in the unit that was asked for, refusing when the dimensions do not match.',
+              replies: []
+            },
+            { id: 'm4', author: 'priya', at: '16:13', eval: { expr: '5 eV -> J', text: '8.011e-19 J', ok: true }, replies: [] },
+            {
+              id: 'm5', author: 'arjun', at: '16:18',
+              text: '`/plot` draws the expression instead of printing it. This one pulls the ceiling out of the kinesin thread with @t1.m9 and decays it over eight nanometres of travel:',
+              replies: []
+            },
+            {
+              id: 'm6', author: 'arjun', at: '16:19',
+              plot: { expr: '@t1.m9 * exp(-x/2)', from: 0, to: 8 },
+              replies: []
+            },
+            {
+              id: 'm7', author: 'you', at: '16:26',
+              text: 'And a conversion that cannot work is refused, rather than quietly giving me a number in the wrong units:',
+              replies: []
+            },
+            { id: 'm8', author: 'you', at: '16:27', eval: { expr: '5 eV -> m', ok: false, error: 'cannot convert J to "m"' }, replies: [] }
           ]
         }
       ]
@@ -467,6 +503,8 @@
     out += head(msg.author, msg.at);
     if (msg.pin) out += pinHtml(msg.pin, thread);
     if (msg.text) out += '<div class="msg-text">' + renderText(msg.text, thread, false) + '</div>';
+    if (msg.eval) out += evalBlock(msg.eval, thread);
+    if (msg.plot) out += plotBlock(msg.plot, thread);
     if (msg.cell) out += cellHtml(msg, thread);
     if (!isReply) {
       out += '<div class="msg-actions"><button type="button" data-act="reply" data-id="' + esc(msg.id) + '">Reply</button></div>';
@@ -575,6 +613,7 @@
     setView(view);
     if (opts && opts.scrollEnd) box.scrollTop = box.scrollHeight;
     renderReplyBanner();
+    previewComposer();
   }
 
   function renderReplyBanner() {
@@ -606,7 +645,7 @@
     var raw = input.value.trim();
     if (!raw) {
       out.className = 'cell-preview';
-      out.innerHTML = '<span class="hint">Type an expression with units, or @m9 to use another cell\'s value.</span>';
+      out.innerHTML = '<span class="hint">Type an expression with units, a built-in constant like kB, a conversion like 5 eV -&gt; J, or @m9 to use another cell\'s value.</span>';
       return;
     }
     var res = thread ? evalCell({ cell: raw }, thread, envAfterThread(thread)) : { ok: false, error: 'no thread' };
@@ -674,10 +713,17 @@
     finishAdd(thread);
   }
 
-  function addMessage(text, author) {
+  function addMessage(text, author, extra) {
     var thread = activeThread();
-    if (!thread || !text.trim()) return;
-    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), text: text.trim(), replies: [] };
+    if (!thread) return;
+    if (!text && !extra) return;
+    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), replies: [] };
+    if (text) msg.text = text.trim();
+    if (extra) {
+      for (var k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) msg[k] = extra[k];
+      }
+    }
     if (replyTo) {
       var parent = itemById(thread, replyTo);
       if (parent && thread.messages.indexOf(parent) >= 0) {
@@ -783,6 +829,267 @@
     previewCell();
   }
 
+  /* ------------------------------------------------- the message composer */
+  // Three things the box does on its own, so a physicist does not have to leave
+  // for a calculator, a plotting tool and a unit converter:
+  //   = <expr>                  evaluate with units, live and then in the post
+  //   /plot <expr> x <a>..<b>   draw the expression inline
+  //   <expr> -> <unit>          show the answer in the unit that was asked for
+  // Built-in constants (kB, hbar, e, me, c, NA, R, ...) resolve in both boxes.
+
+  var PLOT_N = 161;
+
+  function parseComposer(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return { kind: 'empty' };
+    if (text.charAt(0) === '=') return { kind: 'eval', expr: text.slice(1).trim() };
+    if (/^\/plot\b/.test(text)) return parsePlotCommand(text);
+    return { kind: 'text' };
+  }
+
+  function parsePlotCommand(text) {
+    var rest = text.replace(/^\/plot\b/, '').trim();
+    var num = '(-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)';
+    var m = new RegExp('^([\\s\\S]+?)\\s+x\\s+' + num + '\\s*\\.\\.\\s*' + num + '$').exec(rest);
+    if (!m) return { kind: 'plot', error: 'a plot needs a range: /plot sin(x) x 0..6.28' };
+    var from = parseFloat(m[2]);
+    var to = parseFloat(m[3]);
+    if (!isFinite(from) || !isFinite(to)) return { kind: 'plot', error: 'the plot range needs two numbers, like x 0..10' };
+    if (!(to > from)) return { kind: 'plot', error: 'the plot range must run from low to high, not ' + m[2] + '..' + m[3] };
+    return { kind: 'plot', expr: m[1].trim(), from: from, to: to };
+  }
+
+  function evalComposerExpr(expr, thread) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*\s*=(?!=)/.test(expr)) {
+      return { ok: false, error: 'that is a definition, not a calculation: put it in the cell box above and press Enter, so the thread can use the name' };
+    }
+    var expanded;
+    try { expanded = expandRefs(expr, thread); }
+    catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+    return Units.evaluate(expanded, envAfterThread(thread));
+  }
+
+  // Sample an expression over [from, to]. The samples are kept with the
+  // message, so a posted chart stays the chart that was posted.
+  function plotSamples(cmd, thread) {
+    if (!cmd) return { ok: false, error: 'nothing to plot' };
+    if (cmd.error) return { ok: false, error: cmd.error };
+    if (!thread) return { ok: false, error: 'no thread' };
+    var expanded;
+    try { expanded = expandRefs(cmd.expr, thread); }
+    catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+
+    var env = envAfterThread(thread);
+    var samples = [];
+    var dims = null;
+    var firstErr = null;
+    for (var i = 0; i < PLOT_N; i++) {
+      var x = cmd.from + (cmd.to - cmd.from) * (i / (PLOT_N - 1));
+      env.x = Units.scalar(x);
+      var res = Units.evaluate(expanded, env);
+      if (res.ok && res.quantity && isFinite(res.quantity.v)) {
+        if (!dims) dims = res.quantity.d;
+        samples.push([x, res.quantity.v]);
+      } else {
+        if (!firstErr && !res.ok) firstErr = res.error;
+        samples.push([x, null]);
+      }
+    }
+    var ys = [];
+    samples.forEach(function (pt) { if (pt[1] !== null) ys.push(pt[1]); });
+    if (ys.length < 2) {
+      return { ok: false, error: firstErr || 'nothing finite to draw between ' + cmd.from + ' and ' + cmd.to };
+    }
+    var maxAbs = 0;
+    ys.forEach(function (y) { if (Math.abs(y) > maxAbs) maxAbs = Math.abs(y); });
+    var scale = Units.scaleFor(dims, maxAbs);
+    var yMin = Math.min.apply(null, ys);
+    var yMax = Math.max.apply(null, ys);
+    if (yMax - yMin < 1e-12 * (Math.abs(yMax) || 1)) {
+      var pad = (Math.abs(yMax) || 1) * 0.1;
+      yMin -= pad;
+      yMax += pad;
+    }
+    return {
+      ok: true,
+      expr: cmd.expr,
+      from: cmd.from,
+      to: cmd.to,
+      samples: samples,
+      unit: scale.label,
+      factor: scale.factor,
+      yMin: yMin,
+      yMax: yMax,
+      finite: ys.length
+    };
+  }
+
+  function tickText(v) {
+    return v === 0 ? '0' : Units.fmtNumber(v);
+  }
+
+  function plotSvg(plot, height) {
+    if (!plot || !plot.samples || !plot.samples.length) return '';
+    var H = height || 170;
+    var W = 320;
+    var padL = 46;
+    var padR = 12;
+    var padT = 16;
+    var padB = 24;
+    var iw = W - padL - padR;
+    var ih = H - padT - padB;
+    var f = plot.factor || 1;
+    var spanX = (plot.to - plot.from) || 1;
+    var spanY = (plot.yMax - plot.yMin) || 1;
+    var i, x, y, px, py;
+
+    function sx(v) { return padL + ((v - plot.from) / spanX) * iw; }
+    function sy(v) { return padT + ((plot.yMax - v) / spanY) * ih; }
+
+    var out = '<svg class="plot-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
+      '" role="img" aria-label="' + esc('plot of ' + plot.expr + ' for x from ' + plot.from + ' to ' + plot.to) + '">';
+
+    for (i = 0; i <= 4; i++) {
+      x = plot.from + spanX * (i / 4);
+      px = sx(x);
+      out += '<line class="plot-grid" x1="' + px.toFixed(1) + '" y1="' + padT + '" x2="' + px.toFixed(1) + '" y2="' + (padT + ih) + '"/>';
+      out += '<text class="plot-tick" x="' + px.toFixed(1) + '" y="' + (padT + ih + 13) + '" text-anchor="middle">' + esc(tickText(x)) + '</text>';
+    }
+    for (i = 0; i <= 3; i++) {
+      y = plot.yMin + spanY * (i / 3);
+      py = sy(y);
+      out += '<line class="plot-grid" x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + iw) + '" y2="' + py.toFixed(1) + '"/>';
+      out += '<text class="plot-tick" x="' + (padL - 6) + '" y="' + (py + 3).toFixed(1) + '" text-anchor="end">' + esc(tickText(y / f)) + '</text>';
+    }
+    if (plot.yMin < 0 && plot.yMax > 0) {
+      py = sy(0);
+      out += '<line class="plot-axis" x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + iw) + '" y2="' + py.toFixed(1) + '"/>';
+    }
+    if (plot.from < 0 && plot.to > 0) {
+      px = sx(0);
+      out += '<line class="plot-axis" x1="' + px.toFixed(1) + '" y1="' + padT + '" x2="' + px.toFixed(1) + '" y2="' + (padT + ih) + '"/>';
+    }
+    out += '<rect class="plot-frame" x="' + padL + '" y="' + padT + '" width="' + iw + '" height="' + ih + '" fill="none"/>';
+
+    var d = '';
+    var pen = false;
+    plot.samples.forEach(function (pt) {
+      if (pt[1] === null || !isFinite(pt[1])) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + sx(pt[0]).toFixed(1) + ' ' + sy(pt[1]).toFixed(1) + ' ';
+      pen = true;
+    });
+    out += '<path class="plot-curve" d="' + d.trim() + '"/>';
+    if (plot.unit) out += '<text class="plot-unit" x="' + padL + '" y="' + (padT - 5) + '">' + esc(plot.unit) + '</text>';
+    out += '</svg>';
+    return out;
+  }
+
+  function plotBlock(plot, thread, height) {
+    if (!plot) return '';
+    // A seeded plot carries no samples until it is first drawn.
+    if (!plot.samples && plot.expr && !plot.error) {
+      var fresh = plotSamples({ expr: plot.expr, from: plot.from, to: plot.to }, thread);
+      if (fresh.ok) {
+        plot.samples = fresh.samples;
+        plot.unit = fresh.unit;
+        plot.factor = fresh.factor;
+        plot.yMin = fresh.yMin;
+        plot.yMax = fresh.yMax;
+      } else {
+        plot.error = fresh.error;
+      }
+    }
+    var cap = '<div class="plot-cap"><code>/plot ' + esc(plot.expr || '') + '</code>' +
+      '<span class="plot-range">x = ' + esc(String(plot.from)) + '..' + esc(String(plot.to)) + '</span></div>';
+    if (plot.error) {
+      return '<div class="plot plot-err">' + cap + '<div class="plot-msg">' + esc(plot.error) + '</div></div>';
+    }
+    return '<div class="plot">' + cap + plotSvg(plot, height) + '</div>';
+  }
+
+  // A posted calculation keeps the value it was posted with. If it points at a
+  // cell that has since changed, it says so instead of quietly moving.
+  function evalBlock(ev, thread) {
+    var out = '<div class="msg-eval' + (ev.ok ? '' : ' err') + '">';
+    out += '<div class="cell-expr"><span class="cell-eq">=</span><code>' + exprHtml(ev.expr) + '</code></div>';
+    out += '<div class="cell-out"><span class="arrow">&#8594;</span><span class="val">' + esc(ev.ok ? ev.text : ev.error) + '</span>';
+    REF_RE.lastIndex = 0;
+    if (ev.ok && thread && REF_RE.test(ev.expr)) {
+      REF_RE.lastIndex = 0;
+      var now = evalComposerExpr(ev.expr, thread);
+      if (now.ok && now.text !== ev.text) out += ' <span class="pin-drift">now ' + esc(now.text) + '</span>';
+    }
+    REF_RE.lastIndex = 0;
+    out += '</div></div>';
+    return out;
+  }
+
+  function previewComposer() {
+    var ta = document.getElementById('msg-input');
+    var out = document.getElementById('msg-preview');
+    if (!ta || !out) return;
+    var thread = activeThread();
+    var cmd = parseComposer(ta.value);
+    if (cmd.kind === 'empty') {
+      out.className = 'msg-preview';
+      out.innerHTML = '<span class="hint">Start a message with <b>=</b> to evaluate it, or <b>/plot sin(x) x 0..6.28</b> to chart it. ' +
+        'Constants (kB, hbar, e, me, c, NA, R) and <b>5 eV -&gt; J</b> work here and in the cell box.</span>';
+      return;
+    }
+    if (cmd.kind === 'text') {
+      out.className = 'msg-preview';
+      out.innerHTML = '';
+      return;
+    }
+    if (cmd.kind === 'eval') {
+      var res = thread ? evalComposerExpr(cmd.expr, thread) : { ok: false, error: 'no thread' };
+      out.className = 'msg-preview' + (res.ok ? '' : ' error');
+      out.innerHTML = res.ok
+        ? '<span class="val">&#8594; ' + esc(res.text) + '</span>' +
+          (res.base ? ' <span class="base">&#183; SI base: ' + esc(res.base) + '</span>' : '')
+        : '<span class="val">&#8594; ' + esc(res.error) + '</span>';
+      return;
+    }
+    var plot = thread ? plotSamples(cmd, thread) : { ok: false, error: 'no thread' };
+    if (!plot.ok) {
+      out.className = 'msg-preview error';
+      out.innerHTML = '<span class="val">&#8594; ' + esc(plot.error) + '</span>';
+      return;
+    }
+    out.className = 'msg-preview plot-preview';
+    out.innerHTML = plotBlock(plot, thread, window.innerWidth < 860 ? 96 : 128);
+  }
+
+  function postComposer() {
+    var ta = document.getElementById('msg-input');
+    var thread = activeThread();
+    if (!ta || !thread) return false;
+    var cmd = parseComposer(ta.value);
+    if (cmd.kind === 'empty') return false;
+    if (cmd.kind === 'text') {
+      addMessage(ta.value);
+    } else if (cmd.kind === 'eval') {
+      var res = evalComposerExpr(cmd.expr, thread);
+      addMessage(null, null, {
+        eval: res.ok
+          ? { expr: cmd.expr, text: res.text, ok: true }
+          : { expr: cmd.expr, ok: false, error: res.error }
+      });
+    } else {
+      var plot = plotSamples(cmd, thread);
+      addMessage(null, null, {
+        plot: plot.ok
+          ? { expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
+          : { expr: cmd.expr || '', from: cmd.from, to: cmd.to, error: plot.error }
+      });
+    }
+    ta.value = '';
+    replyTo = null;
+    renderReplyBanner();
+    previewComposer();
+    return true;
+  }
+
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
@@ -821,12 +1128,7 @@
     if (target.id === 'tab-docs') { setView('docs'); return; }
     if (target.id === 'new-doc') { newDoc(); return; }
     if (target.id === 'msg-send') {
-      var text = document.getElementById('msg-input').value;
-      if (!text.trim()) return;
-      addMessage(text);
-      document.getElementById('msg-input').value = '';
-      replyTo = null;
-      renderReplyBanner();
+      postComposer();
       return;
     }
     if (target.id === 'cell-add') {
@@ -892,16 +1194,12 @@
   });
 
   document.getElementById('msg-input').addEventListener('keydown', function (e) {
-    if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      var text = this.value;
-      if (!text.trim()) return;
-      addMessage(text);
-      this.value = '';
-      replyTo = null;
-      renderReplyBanner();
+      postComposer();
     }
   });
+  document.getElementById('msg-input').addEventListener('input', previewComposer);
 
   document.getElementById('thread-title').addEventListener('blur', function () {
     var thread = activeThread();
@@ -922,6 +1220,14 @@
     render: render,
     seed: seed,
     setState: function (s) { state = s; activeId = s.threads[0].id; view = 'thread'; editingDoc = null; render(); },
+    composer: {
+      parse: parseComposer,
+      evaluate: function (expr) { return evalComposerExpr(expr, activeThread()); },
+      plot: function (expr) {
+        var cmd = parseComposer('/plot ' + expr);
+        return plotSamples(cmd, activeThread());
+      }
+    },
     valueOf: function (threadId, handle) {
       var t = threadById(threadId);
       if (!t) return 'no thread';
