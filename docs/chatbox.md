@@ -105,6 +105,11 @@ in (`b = 3 µN·m^-1 per µm`), with the line drawn through the points.
 A column that mixes units is refused, with the row that disagrees. Fewer than
 three lines is prose, not data.
 
+A single line of comma-separated numbers is a column, not a row: `1,2,3,4,5`
+posts five values with their mean, spread and median. Two lines of five values
+are ten measurements, not a table. The block's caption says it read the line as
+one column, so a list is never quietly treated as a table.
+
 ## 5. Measured values and their errors
 
 A number measured on a bench has an error, and writing that error by hand is

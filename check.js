@@ -2255,6 +2255,92 @@ class CDP {
       try { chromeB.kill('SIGKILL'); } catch (e) { /* already gone */ }
     }
 
+
+    /* --------------------------- a comma-separated line is a column of values */
+
+    const listA = await cdp.evaluate(`
+      document.getElementById('tab-thread').click();
+      await new Promise(z => setTimeout(z, 200));
+      const ta = document.getElementById('msg-input');
+      ta.value = '1,2,3,4,5';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      const prev = document.getElementById('msg-preview').textContent.replace(/\\s+/g, ' ').trim();
+      document.getElementById('msg-send').click();
+      await new Promise(z => setTimeout(z, 400));
+      const blocks = document.querySelectorAll('#messages .data');
+      const b = blocks[blocks.length - 1];
+      return {
+        prev: prev,
+        cap: b ? b.querySelector('.data-cap').textContent : '',
+        lines: b ? Array.from(b.querySelectorAll('.data-line')).map(e => e.textContent) : [],
+        dots: b ? b.querySelectorAll('.data-dot').length : 0
+      };
+    `);
+    check('one line of five comma-separated numbers becomes a data block',
+      /5 rows/.test(listA.cap) && listA.dots === 5 && /5 values/.test(listA.lines.join(' ')),
+      JSON.stringify(listA).slice(0, 220));
+    check('the block says it read the line as one column, not a row',
+      /read as one column/.test(listA.cap), listA.cap);
+    check('the summary is the one a column of 1..5 gives',
+      /mean 3/.test(listA.lines.join(' ')) && /range 1 to 5/.test(listA.lines.join(' ')),
+      listA.lines.join(' | '));
+
+    const listB = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      ta.value = '1,2,3,4,5,6,7,8,9';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(z => setTimeout(z, 400));
+      const blocks = document.querySelectorAll('#messages .data');
+      const b = blocks[blocks.length - 1];
+      return { cap: b.querySelector('.data-cap').textContent, lines: Array.from(b.querySelectorAll('.data-line')).map(e => e.textContent), dots: b.querySelectorAll('.data-dot').length };
+    `);
+    check('one line of nine numbers is nine values, mean 5',
+      /9 rows/.test(listB.cap) && listB.dots === 9 && /mean 5/.test(listB.lines.join(' ')),
+      JSON.stringify(listB).slice(0, 200));
+
+    const listC = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      ta.value = '1,2\\n2,4\\n3,6\\n4,8';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(z => setTimeout(z, 400));
+      const blocks = document.querySelectorAll('#messages .data');
+      const b = blocks[blocks.length - 1];
+      return { cap: b.querySelector('.data-cap').textContent, lines: Array.from(b.querySelectorAll('.data-line')).map(e => e.textContent) };
+    `);
+    check('several lines of two values keep their meaning: two columns and a line through them',
+      /two columns/.test(listC.cap) && /b = 2/.test(listC.lines.join(' ')) && !/read as one column/.test(listC.cap),
+      JSON.stringify(listC).slice(0, 200));
+
+    // The same thing at phone width, where a wide block would scroll the page.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2400);
+    const listPhone = await cdp.evaluate(`
+      const ta = document.getElementById('msg-input');
+      ta.value = '1,2,3,4,5';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(z => setTimeout(z, 500));
+      const blocks = document.querySelectorAll('#messages .data');
+      const b = blocks[blocks.length - 1];
+      const bb = b.getBoundingClientRect();
+      return {
+        cap: b.querySelector('.data-cap').textContent,
+        dots: b.querySelectorAll('.data-dot').length,
+        fits: bb.left >= 0 && bb.right <= window.innerWidth + 1,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1
+      };
+    `);
+    check('at phone width the list block fits the screen and does not scroll sideways',
+      /5 rows/.test(listPhone.cap) && listPhone.dots === 5 && listPhone.fits && !listPhone.overflow,
+      JSON.stringify(listPhone).slice(0, 200));
+    shot.listPhone = await cdp.shot(path.join(OUT, 'list-phone.png'));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2200);
+
     const pass = checks.filter(c => c.pass).length;
     for (const c of checks) console.log((c.pass ? 'PASS ' : 'FAIL ') + c.name + (c.pass ? '' : '   >> ' + String(c.detail).slice(0, 500)));
     console.log('screenshots: ' + Object.keys(shot).map(k => k + '=' + shot[k]).join(' , '));

@@ -1565,6 +1565,25 @@
     return out;
   }
 
+  // A line of comma-separated numbers is a list, not a row: "1,2,3,4,5" is five
+  // measurements typed on one line, and the summary is what was wanted. A row
+  // with more than two columns is not a data block, so nothing is taken from
+  // the two-column reading; the block says which reading it used.
+  function dataList(line, env) {
+    var raw = String(line).trim();
+    if (raw.indexOf(',') < 0) return null;
+    var cells = raw.split(',').map(function (c) { return c.trim(); })
+      .filter(function (c) { return c.length; });
+    if (cells.length < DATA_MIN_ROWS) return null;
+    var rows = [];
+    for (var i = 0; i < cells.length; i++) {
+      var res = Units.evaluate(cells[i], env);
+      if (!res.ok || !res.quantity) return null;
+      rows.push([{ v: res.quantity.v, d: res.quantity.d }]);
+    }
+    return rows;
+  }
+
   function dataRun(lines, start, thread) {
     var env = thread ? envAfterThread(thread) : {};
     var rows = [];
@@ -1577,8 +1596,21 @@
       else if (row.length !== width) break;
       rows.push(row);
     }
-    if (rows.length < DATA_MIN_ROWS) return null;
-    return { segment: { type: 'data', rows: rows, cols: width }, next: i };
+    if (rows.length >= DATA_MIN_ROWS) {
+      return { segment: { type: 'data', rows: rows, cols: width }, next: i };
+    }
+    // Nothing that reads as a table, so try the one-line list. Consecutive list
+    // lines are one column: two lines of five values are ten measurements.
+    var list = dataList(lines[start], env);
+    if (!list) return null;
+    var flat = list.slice();
+    var j = start + 1;
+    for (; j < lines.length; j++) {
+      var more = dataList(lines[j], env);
+      if (!more) break;
+      flat = flat.concat(more);
+    }
+    return { segment: { type: 'data', rows: flat, cols: 1, list: true }, next: j };
   }
 
   function parseMessage(raw, thread) {
@@ -2284,6 +2316,7 @@
     var stats = dataStats(seg);
     var cap = '<div class="data-cap">data · ' + seg.rows.length + ' rows' +
       (seg.cols > 1 ? ' · two columns' : '') +
+      (seg.list ? ' · read as one column: a comma-separated line of values, not a row of columns' : '') +
       (seg.fit ? ' · /fit ' + seg.fit : '') + '</div>';
     if (stats.err) {
       return '<div class="data data-err">' + cap + '<div class="data-msg">' + esc(stats.err) + '</div></div>';
@@ -2433,7 +2466,7 @@
           if (res.extras && res.extras.length) ev.extras = res.extras;
           return ev;
         }
-        if (seg.type === 'data') return { type: 'data', rows: seg.rows, cols: seg.cols, fit: seg.fit, fitError: seg.fitError };
+        if (seg.type === 'data') return { type: 'data', rows: seg.rows, cols: seg.cols, list: seg.list, fit: seg.fit, fitError: seg.fitError };
         var plot = plotSamples(seg, thread);
         return plot.ok
           ? { type: 'plot', expr: plot.expr, from: plot.from, to: plot.to, unit: plot.unit, factor: plot.factor, yMin: plot.yMin, yMax: plot.yMax, samples: plot.samples }
@@ -2575,6 +2608,7 @@
         ['= 5 eV -> J', 'Puts the answer in the unit you asked for. Refused when the dimensions do not match.'],
         ['/plot <expr> x <a>..<b>', 'Draws the expression inline, inside a sentence. The command ends where the range ends, so the words around it stay words.'],
         ['wheel, + \u2212, drag, hover', 'On any chart: zoom with the wheel or the buttons, drag it sideways to pan, hover or touch to read a point off it as x and y in the chart\'s own units. reset puts it back.'],
+        ['1,2,3,4,5', 'A line of comma-separated numbers is a column of values: count, mean, spread, median and range, with the points drawn. Several lines of two values stay a two-column table.'],
         ['@m9   @t1.m9', 'That exact cell here, or that cell in thread t1.'],
         ['/help', 'Opens this panel.']
       ]
