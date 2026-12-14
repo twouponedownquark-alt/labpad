@@ -1995,7 +1995,11 @@ class CDP {
         const title = document.querySelector('#thread-title').textContent;
         document.getElementById('share-open').click();
         await new Promise(z => setTimeout(z, 250));
-        document.getElementById('live-make').click();
+        const btn = document.getElementById('live-make');
+        const wired = !!btn && !btn.hidden && !btn.disabled && btn.textContent === 'Make live';
+        // One fixed id, so running the suite does not leave a new row behind
+        // every time; a second run adopts the row and merges into it.
+        await Labpad.live.make(null, { id: 'checklive01' });
         let cur = null;
         for (let i = 0; i < 120; i++) {
           cur = Labpad.live.current();
@@ -2012,13 +2016,14 @@ class CDP {
           linkHidden: linkBox ? linkBox.hidden : true,
           status: status ? status.textContent : '',
           banner: (document.getElementById('live-banner') || {}).textContent || '',
-          bannerHidden: (document.getElementById('live-banner') || {}).hidden
+          bannerHidden: (document.getElementById('live-banner') || {}).hidden,
+          wired: wired
         };
         document.getElementById('share-close').click();
         return out;
       `);
       check('Make live publishes the thread and puts its id in the address bar',
-        made.cur && /^[a-z0-9]{10,}$/.test(made.cur.id) && made.hash === '#t=' + made.cur.id,
+        made.wired && made.cur && made.cur.id === 'checklive01' && made.hash === '#t=' + made.cur.id,
         JSON.stringify({ cur: made.cur, hash: made.hash }));
       check('the share panel shows the live link and says it is live',
         made.link === made.cur.url && /#t=/.test(made.link) && !made.linkHidden && /Live\./.test(made.status),

@@ -3415,6 +3415,10 @@
       }
       render();
       liveSubscribe(id);
+      // The panel may be open (the button, or a link that opened by itself),
+      // so it is told what the thread is now.
+      buildLivePanel();
+      buildSharePanel();
       return id;
     }).catch(function (err) {
       if (err.status === 409 && attempt < 3) {
