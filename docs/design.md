@@ -171,6 +171,38 @@ that looks like a link. So the length is measured and reported before the link i
 offered, and past the point where it can survive, no link is offered at all.
 Dropping the documents is the cut that loses nothing that was said.
 
+## Live is a row, and the merge is the design
+
+A live thread is one row: `id`, `title`, the whole thread in a `jsonb` column,
+and `updated_at`. One row rather than a table of messages, because the unit of
+this app is a thread and every number in it depends on the cells above it; a
+thread that arrives half-synced would evaluate to different numbers on each side.
+
+The whole-document write is where a naive version loses a message: two people
+post at once, both send the document they hold, and the second one silently
+deletes the first one's message. Three things stop that.
+
+- **`updated_at` is the version.** A write is `PATCH ...?id=eq.<id>&updated_at=eq.<version>`.
+  PostgREST answers an empty list when the row has moved on, which is a
+  compare-and-swap rather than a read-then-write.
+- **The loser merges.** It reads the winning row, merges by item id (newer copy
+  of an item wins; replies merge recursively; items it does not have are
+  appended), and writes the merged thread as the next version. Nothing that was
+  written is thrown away, only the losing *version* of a field.
+- **Ids are unique per browser.** A new item is `m12-7k3a`, so simultaneous
+  additions cannot collide at all; if two items ever do share an id and disagree
+  about their content, both are kept and the incoming one is renamed.
+
+The socket is a realtime subscription on that one row. It is an accelerator, not
+the source of truth: if it never connects, the compare-and-swap still keeps the
+thread consistent, just with a delay. That is also why a failed write keeps the
+change locally and retries instead of reporting success: the honest state of a
+thread that cannot reach its row is "offline", and the banner says so.
+
+The key in `config.js` is the publishable key, which is public by design and
+governed by row-level policies. A service_role key would bypass every policy, so
+it is not in the page and must not be.
+
 ## What was left out on purpose
 
 - Storing a matrix in a cell name. The name environment holds scalars with units;
@@ -179,12 +211,13 @@ Dropping the documents is the cut that loses nothing that was said.
   get subtly wrong, and a wrong eigenvector is worse than no eigenvector.
 - A gradient operator. `∇` is in the palette because people write it, not because
   the engine can compute it.
-- Accounts, sync, and sharing. That is the next real decision, not a detail.
+- Accounts and permissions. A live row is open to anyone holding its id; who may
+  read a thread is the next real decision, not a detail.
 
 ## Checking it
 
 `node check.js` drives the deployed page in headless Chrome over CDP and asserts
-236 things: the seeded threads, unit arithmetic, cell references, pins,
+283 things, including a live thread driven by two independent browsers: the seeded threads, unit arithmetic, cell references, pins,
 documents, the plot parser, the composer, matrices, calculus, data blocks, the
 palette, the help panel, the sliders (dragging, the label agreeing with the
 value, the document and the other thread following, the saved position, the

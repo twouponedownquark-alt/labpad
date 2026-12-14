@@ -3,11 +3,13 @@
 A shared computational scratchpad for physics labs: a message box that evaluates, plots, converts, differentiates, integrates, summarises a pasted column of numbers and draws a matrix, a compute cell that refuses to hand you a number with the wrong units, threads that carry LaTeX, replies you can pin to the exact number they are about, documents a thread leaves behind, and results one thread can pull from another.
 
 A thread can also travel as a link: the whole conversation is packed into the
-URL, so two people can pass it back and forth without a server.
+URL, so two people can pass it back and forth without a server. Or it can be
+made **live**: the thread is one row on a server and both people follow that row,
+so a message or a cell shows up for the other person as it is posted.
 
-Static single page. No backend, no accounts, no build step. This is **v6.0**;
-the version sits next to the name in the top left, `CHANGELOG.md` has a line per
-release, and every release is tagged in git.
+Static single page. No accounts, no build step. This is **v7.0**; the version
+sits next to the name in the top left, `CHANGELOG.md` has a line per release, and
+every release is tagged in git.
 
 Live: <https://twouponedownquark-alt.github.io/labpad/>
 
@@ -15,6 +17,7 @@ Live: <https://twouponedownquark-alt.github.io/labpad/>
 
 ## What works
 
+- **A thread can be live.** **Make live**, in the Share panel, writes the thread to one row on a server and gives it a short id and a link like `#t=abc`. Whoever opens that link sees a message or a cell as it is posted, without reloading, and can write back. A slider drag writes once, not once per pixel; a write that lands on top of someone else's is merged against their version rather than overwriting it; if the server cannot be reached the thread says it is offline, keeps every change in this browser and sends them when it is back.
 - **A thread travels as a link.** **Share** packs the whole thread, cells, documents and slider positions into one URL: no server, no account, nothing uploaded. Whoever opens it gets their own copy, marked as shared, can reply and add cells, and can share a new link back. A thread too big to fit says so and says what to drop rather than handing back a link that arrives cut off.
 - **A value can be driven by a slider.** `k_trap = 200 uN/m slider 50..500 uN/m` gives that cell a handle. Dragging it recomputes every cell, chart, document and cross-thread reference that uses the name, while you drag, with no reload, and the handle is still where you left it after a reload.
 - **Charts zoom, pan and read out.** Wheel or the `-` and `+` buttons to zoom, drag to pan, hover or touch to read a point as `x = ... y = ...` in the chart's own units, `reset` to go back. A zoomed chart stays zoomed.
@@ -197,8 +200,56 @@ otherwise selects the whole link so it can be copied from the menu you already
 know. A link opens at phone width like anything else.
 
 What a link is not: live. Each side holds its own copy and the exchange happens
-when the next link arrives. Two people in one thread at the same time is a
-backend, and that is still the next real step.
+when the next link arrives. For two people in one thread at the same time, make
+it live instead.
+
+## A live thread
+
+**Make live**, in the Share panel, publishes the thread as one row in a Postgres
+table (Supabase) and puts its id in the address bar:
+
+```
+https://twouponedownquark-alt.github.io/labpad/#t=rudqvxihq2
+```
+
+Both browsers open the same id and subscribe to that row over a websocket, so a
+message, a cell or a slider position posted on one side appears on the other
+within a second or two, with no reload and no polling.
+
+| what the server holds | what it does not |
+| --- | --- |
+| the thread: messages, replies, cells, documents, slider positions | results, pinned values, chart samples (recomputed on each side) |
+| who wrote each message, by browser | anyone's name, email or account |
+
+What keeps two people writing at once from losing a message:
+
+- **A write is a compare-and-swap.** Each write carries the version it was based
+  on; the table only accepts it if nobody has written since. If somebody has, the
+  answer is an empty list rather than a silent overwrite.
+- **A conflict is merged, not retried blind.** On that answer the page reads the
+  other version, merges it in by message id (the newer copy of an item wins, and
+  replies merge on their own), and writes the merged thread on top of it.
+- **Ids cannot collide.** In a live thread a new message is `m12-7k3a`: the
+  number it would have had, plus a tag for the browser that wrote it. Two people
+  adding the tenth message both keep their message, and if two items ever do
+  share an id they are both kept rather than one standing in for the other.
+- **A drag is debounced.** A slider drag posts once, 700ms after the last move.
+- **A write that fails is not lost.** The thread shows as offline, the change
+  stays in this browser, and it is retried with a backoff (2s, 6s, 15s, 30s,
+  60s) and again when the browser says the connection is back.
+
+If Supabase is unreachable, or `config.js` is left without a url, the page works
+exactly as it did in v6: threads in `localStorage`, links that carry the thread,
+and a live thread that says it is offline rather than pretending to save.
+
+![A live thread in the second browser, with the live banner](live.png)
+
+![The same thread with the server blocked: offline, and nothing lost](live-offline.png)
+
+The key in `config.js` is the Supabase **publishable** key. It is meant to be
+public: it carries no privileges beyond the table's row-level policies and it is
+sent by the page on every request. There is no service_role key in this
+repository, and there should never be one: it bypasses every policy.
 
 ## The unit engine (`units.js`)
 
@@ -257,6 +308,7 @@ Rules worth knowing:
 
 ```
 index.html     page shell
+config.js      the app config: the server url and its publishable key
 styles.css     all styling
 app.js         threads, messages, cells, references, documents, composer, palette, help
 units.js       the unit-aware expression evaluator
@@ -269,20 +321,29 @@ screenshot.png, docs.png, cross-thread.png, units-error.png, mobile.png,
 composer.png, mobile-chatbox.png, matrix.png, data.png, palette.png,
 help.png, mobile-palette.png, mobile-help.png,
 slider.png, chart-zoom.png, mobile-slider.png,
-share.png, mobile-share.png, mobile-shared-thread.png
+share.png, mobile-share.png, mobile-shared-thread.png,
+live.png, live-offline.png
 ```
 
 ## Run it
 
 Open `index.html` in a browser, or use the live URL. KaTeX comes from a CDN, so math rendering needs a network connection; the unit engine is local, and if KaTeX fails to load the math falls back to raw TeX rather than breaking the page.
 
+Live threads need the server in `config.js`: a Supabase project with a table
+`public.threads (id text primary key, title text, data jsonb, updated_at
+timestamptz)`, row-level security on with read/insert/update policies, and the
+table added to the `supabase_realtime` publication. Leave the url out and the page
+is the v6 page: everything works except live threads.
+
 ## Tests
 
-`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 265 things, then writes the screenshots:
+`node check.js` drives the page in headless Chrome over the DevTools protocol and asserts 283 things, then writes the screenshots:
+
+- live threads: **Make live** publishes the thread and puts its id in the address bar, the panel shows the live link, a second browser with its own profile opens the same id and sees the thread, a message posted in one appears in the other with the writer's name and without a reload, the reply travels back the other way and neither side shows it twice, a cell added on one side arrives on the other and works out its value, a twenty-step slider drag writes to the server exactly once and the other browser follows the handle, with the server blocked the thread says it is offline while the message stays on the page and in `localStorage` and the rest of the page still computes, and when the block is lifted the held message reaches the other browser;
 
 - the sliders: two handles render with their ranges, a handle shows the value it holds rather than the number typed, dragging recomputes the cell below it, the label and the expression line agree with the value, the chart is redrawn from the moved value, the document and a cell in another thread follow, the position survives a reload, and a backwards range and a range with no ends are each refused with the shape to use;
 - the charts: hovering reads a point in the chart's own units, the wheel zooms around the pointer, `+` zooms further and `reset` restores the posted range, reset is offered only once the chart is zoomed, dragging pans it, and a zoomed chart is still zoomed after a reload;
-- the version: the page shows `v6.0`, the badge opens a changelog with a line per release, and it links `CHANGELOG.md`;
+- the version: the page shows `v7.0`, the badge opens a changelog with a line per release, and it links `CHANGELOG.md`;
 - sharing: the Share button builds a link that is the page address plus the thread, the link holds the messages, the documents and the slider position, chart samples are left out, the sender's name travels, a link opened in a browser that has never seen the page arrives as one extra thread with its banner and its slider where it was left, the fragment is consumed so a reload cannot copy it twice, a reply and a new cell in the shared copy travel in the next link, the sender's messages arrive under the sender's name and your own link keeps them as yours, a thread too big for a link is refused with what to drop, dropping the documents turns it into a link, a cut-off link is reported as cut off instead of opening half a thread, and at a phone viewport the button, the panel and the link box fit the screen, copying ends with the link on the clipboard or selected, and the link opens at phone width;
 - at a phone viewport: the slider fits the screen and moves under a finger, and touching a chart reads the point out;
 
@@ -315,8 +376,9 @@ Point it at the deployed site instead of the local file with `LABPAD_URL=https:/
 
 ## What this is not
 
-- **No server.** One browser, one `localStorage`. A link carries a thread to another person, but it is a copy, not a connection: there is no live thread, no presence, and a document is not synced anywhere. Sending it back is another link.
-- **No accounts, no permissions, no presence.**
+- **No accounts.** A live thread is a row anyone with the link can read and write, which is what makes it work without a login and is also its limit: there are no permissions, no presence and no ownership, and the id is the only secret. Anyone who has the id can edit the thread, and the table keeps every row forever (nothing deletes one).
+- **One live connection, one thread at a time.** The page follows the thread you have open. Two live threads open in one browser would need a socket each; this version reconnects to whichever thread you switched to.
+- **Merging is last-writer-wins per item.** Two people editing the same message at the same second keep one of the two versions; different messages are never dropped.
 - **No job runner.** A thread cannot launch a PINN or any other computation: that needs a server, a queue, someone paying for the minutes, and isolation so a stranger's job cannot run on your machine. This version computes what a browser can compute.
 - **Replies are one level deep**, not arbitrary trees.
 - **No dependency graph.** A thread recomputes top to bottom, so a cell can only use names defined above it, and every edit re-runs the thread. Cross-thread references are resolved on demand and cached, with a cycle guard rather than a topological sort.
@@ -337,7 +399,7 @@ Inside the box, in the order a physicist would reach for it:
 
 Outside the box, the order that follows from how labs actually work:
 
-1. **A backend**, so a lab's thread is one object rather than one link per message: accounts, permissions, and two people in the same thread at once. Links are the honest version of this that works without one.
+1. **Accounts and permissions** on top of the live row, so a thread belongs to a lab rather than to whoever holds the id. The live row is there; what is missing is who may read it.
 2. **Permalinks to a single calculation**, so one result can be pasted into Slack or email and still resolve. Today the unit is a thread.
 3. **Export to LaTeX or a notebook**, so the work ends up in the paper rather than in the tool.
 4. **A dependency graph** instead of top-to-bottom recompute, so a long thread does not re-run everything on every keystroke.

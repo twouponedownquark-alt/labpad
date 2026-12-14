@@ -28,8 +28,10 @@ class CDP {
     this.ws = ws;
     this.id = 0;
     this.pending = new Map();
+    this.onEvent = null;
     ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(ev.data);
+      if (!msg.id && this.onEvent) this.onEvent(msg);
       if (msg.id && this.pending.has(msg.id)) {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
@@ -1172,7 +1174,7 @@ class CDP {
       r.afterExpr = document.querySelector('#messages .cell[data-cell="m2"] .cell-expr code').textContent;
       r.afterLabel = document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent;
       r.ticksAfter = Array.from(document.querySelectorAll('#messages .plot-tick')).map(e => e.textContent);
-      r.saved = JSON.parse(localStorage.getItem('labpad.v6')).threads.find(t => t.id === 't12').messages.find(m => m.id === 'm2').sliderPos;
+      r.saved = JSON.parse(localStorage.getItem('labpad.v7')).threads.find(t => t.id === 't12').messages.find(m => m.id === 'm2').sliderPos;
       return r;
     `);
     check('thread 12 is the slider thread', /Drag the trap stiffness/.test(slider.title), slider.title);
@@ -1339,7 +1341,7 @@ class CDP {
       r.api = Labpad.version;
       return r;
     `);
-    check('the page shows its own version', version.badge === 'v6.0' && version.api === '6.0', version.badge + ' / ' + version.api);
+    check('the page shows its own version', version.badge === 'v7.0' && version.api === '7.0', version.badge + ' / ' + version.api);
     check('the version badge opens the changelog', version.opened && /v6\.0/.test(version.section) && /v5\.0/.test(version.section) && version.rows >= 6, version.section.slice(0, 160));
     check('the changelog links the file in the repository', version.changelogLink, String(version.changelogLink));
 
@@ -1365,7 +1367,7 @@ class CDP {
         titles: threads.map(t => t.querySelector('.t-title').textContent),
         mine: document.querySelectorAll('#messages .msg').length,
         text: document.body.textContent.indexOf('a message I typed before the update') >= 0,
-        stored: !!localStorage.getItem('labpad.v6'),
+        stored: !!localStorage.getItem('labpad.v7'),
         first: (document.querySelector('#messages .msg-text') || {}).textContent || ''
       };
     `);
@@ -1735,7 +1737,7 @@ class CDP {
         label: (document.querySelector('#messages .cell[data-cell="m2"] .slider-val') || {}).textContent || '',
         cells: document.querySelectorAll('#messages .cell').length,
         hash: location.hash,
-        stored: !!localStorage.getItem('labpad.v6')
+        stored: !!localStorage.getItem('labpad.v7')
       };
     `);
     check('v6: opening a link adds one thread and leaves the others alone', received.threads === 13 && received.cells > 0, received.threads + ' threads, ' + received.cells + ' cells');
@@ -1946,6 +1948,303 @@ class CDP {
     `);
     shot.share = await cdp.shot(path.join(OUT, 'share.png'));
     await cdp.evaluate(`document.getElementById('share-close').click(); return true;`);
+
+
+    /* --------------------------------------------------- v7: a live thread */
+
+    // A second browser: its own profile, its own storage, its own cookies. The
+    // only thing the two share is the row on the server.
+    const chromeB = spawn(CHROME, [
+      '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
+      '--disable-dev-shm-usage', '--allow-file-access-from-files',
+      '--force-device-scale-factor=1',
+      `--remote-debugging-port=${PORT + 1}`,
+      `--user-data-dir=${PROFILE}-b`,
+      '--window-size=1440,1000',
+      'about:blank'
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let chromeBErr = '';
+    chromeB.stderr.on('data', d => { chromeBErr += d.toString(); });
+    let cdpB = null;
+    try {
+      let targetsB = null;
+      for (let i = 0; i < 50; i++) {
+        try { targetsB = await getJSON(`http://127.0.0.1:${PORT + 1}/json/list`); break; }
+        catch (e) { await sleep(200); }
+      }
+      if (!targetsB) throw new Error('second chrome did not expose a debug port:\n' + chromeBErr);
+      const pageB = targetsB.find(t => t.type === 'page');
+      const wsB = new WebSocket(pageB.webSocketDebuggerUrl);
+      await new Promise((res, rej) => { wsB.addEventListener('open', res); wsB.addEventListener('error', rej); });
+      cdpB = new CDP(wsB);
+      await cdpB.send('Page.enable');
+      await cdpB.send('Runtime.enable');
+      await cdpB.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+
+      // One row, reused by every run, so the checks do not leave a thread
+      // behind each time they run.
+      const LIVE_ID = 'checklive01';
+      const RUN = 'r' + Date.now().toString(36).slice(-5);
+
+      await cdp.send('Page.navigate', { url: PAGE });
+      await sleep(2200);
+      const made = await cdp.evaluate(`
+        localStorage.setItem('labpad.name', 'Jay');
+        document.querySelectorAll('#thread-list button')[11].click();
+        await new Promise(z => setTimeout(z, 300));
+        const title = document.querySelector('#thread-title').textContent;
+        document.getElementById('share-open').click();
+        await new Promise(z => setTimeout(z, 250));
+        document.getElementById('live-make').click();
+        let cur = null;
+        for (let i = 0; i < 120; i++) {
+          cur = Labpad.live.current();
+          if (cur && (cur.state === 'live' || cur.state === 'offline')) break;
+          await new Promise(z => setTimeout(z, 100));
+        }
+        const linkBox = document.getElementById('live-link');
+        const status = document.getElementById('live-status');
+        const out = {
+          title: title,
+          cur: cur,
+          hash: location.hash,
+          link: linkBox ? linkBox.value : '',
+          linkHidden: linkBox ? linkBox.hidden : true,
+          status: status ? status.textContent : '',
+          banner: (document.getElementById('live-banner') || {}).textContent || '',
+          bannerHidden: (document.getElementById('live-banner') || {}).hidden
+        };
+        document.getElementById('share-close').click();
+        return out;
+      `);
+      check('Make live publishes the thread and puts its id in the address bar',
+        made.cur && /^[a-z0-9]{10,}$/.test(made.cur.id) && made.hash === '#t=' + made.cur.id,
+        JSON.stringify({ cur: made.cur, hash: made.hash }));
+      check('the share panel shows the live link and says it is live',
+        made.link === made.cur.url && /#t=/.test(made.link) && !made.linkHidden && /Live\./.test(made.status),
+        made.link + ' | ' + made.status);
+      check('the thread says it is live, with its id',
+        !made.bannerHidden && /Live thread/.test(made.banner) && made.banner.indexOf(made.cur.id) >= 0,
+        made.banner.slice(0, 160));
+
+      const liveId = made.cur.id;
+      const liveUrl = made.cur.url;
+      const titleA = made.title;
+
+      // The other person opens the live link in their own browser.
+      await cdpB.send('Page.navigate', { url: liveUrl });
+      await sleep(2600);
+      const openB = await cdpB.evaluate(`
+        localStorage.setItem('labpad.name', 'Sam');
+        let cur = null;
+        for (let i = 0; i < 120; i++) {
+          cur = Labpad.live.current();
+          if (cur && cur.state === 'live') break;
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return {
+          cur: cur,
+          title: document.querySelector('#thread-title').textContent,
+          messages: document.querySelectorAll('#messages .msg').length,
+          origin: performance.timeOrigin,
+          banner: (document.getElementById('live-banner') || {}).textContent || ''
+        };
+      `);
+      check('the live link opens the thread in a second browser',
+        openB.cur && openB.cur.id === liveId && openB.cur.state === 'live' && openB.title === titleA,
+        JSON.stringify({ cur: openB.cur, title: openB.title }));
+      check('the second browser has the thread\'s messages and says it is live',
+        openB.messages > 0 && /Live thread/.test(openB.banner), openB.messages + ' / ' + openB.banner.slice(0, 120));
+
+      // One posts; the other must see it without reloading.
+      const TEXT_A = 'From Jay ' + RUN + ': the trap reads 7 pN at 400 uN/m';
+      await cdp.evaluate(`
+        const ta = document.getElementById('msg-input');
+        ta.value = ${JSON.stringify(TEXT_A)};
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('msg-send').click();
+        await new Promise(z => setTimeout(z, 250));
+        return true;
+      `);
+      const seenB = await cdpB.evaluate(`
+        const box = document.getElementById('messages');
+        for (let i = 0; i < 100; i++) {
+          if (box.textContent.indexOf(${JSON.stringify(TEXT_A)}) >= 0) {
+            const msg = Array.from(document.querySelectorAll('#messages .msg')).find(m => m.textContent.indexOf(${JSON.stringify(TEXT_A)}) >= 0);
+            return { ok: true, ms: i * 100, who: msg ? msg.querySelector('.who').textContent : '', origin: performance.timeOrigin };
+          }
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return { ok: false, ms: 10000, origin: performance.timeOrigin };
+      `);
+      check('a message posted in one browser appears in the other, without a reload',
+        seenB.ok && seenB.origin === openB.origin,
+        JSON.stringify(seenB) + ' origin ' + openB.origin);
+      check('the message carries the name of who wrote it',
+        seenB.who === 'Jay', seenB.who);
+
+      const TEXT_B = 'From Sam ' + RUN + ': and the ceiling is 10.38 pN';
+      await cdpB.evaluate(`
+        const ta = document.getElementById('msg-input');
+        ta.value = ${JSON.stringify(TEXT_B)};
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('msg-send').click();
+        await new Promise(z => setTimeout(z, 250));
+        return true;
+      `);
+      const seenA = await cdp.evaluate(`
+        const box = document.getElementById('messages');
+        for (let i = 0; i < 100; i++) {
+          if (box.textContent.indexOf(${JSON.stringify(TEXT_B)}) >= 0) {
+            const msg = Array.from(document.querySelectorAll('#messages .msg')).find(m => m.textContent.indexOf(${JSON.stringify(TEXT_B)}) >= 0);
+            const hits = box.textContent.split(${JSON.stringify(TEXT_B)}).length - 1;
+            return { ok: true, ms: i * 100, who: msg ? msg.querySelector('.who').textContent : '', hits: hits };
+          }
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return { ok: false, ms: 10000 };
+      `);
+      check('the reply travels back the other way, without a reload',
+        seenA.ok && seenA.who === 'Sam', JSON.stringify(seenA));
+      check('neither side shows a message twice after the round trip',
+        seenA.ok && seenA.hits === 1, JSON.stringify(seenA));
+
+      // A cell, not just words.
+      await cdpB.evaluate(`
+        const input = document.getElementById('cell-input');
+        input.value = 'k_B * 300 K';
+        document.getElementById('cell-add').click();
+        await new Promise(z => setTimeout(z, 250));
+        return true;
+      `);
+      const cellA = await cdp.evaluate(`
+        const box = document.getElementById('messages');
+        for (let i = 0; i < 100; i++) {
+          const cell = Array.from(document.querySelectorAll('#messages .cell')).find(c => c.textContent.indexOf('k_B * 300 K') >= 0);
+          if (cell) {
+            return {
+              ok: true,
+              ms: i * 100,
+              value: (cell.querySelector('.cell-out .val') || {}).textContent || '',
+              err: cell.className.indexOf('cell-err') >= 0
+            };
+          }
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return { ok: false };
+      `);
+      check('a cell added in one browser arrives in the other and works out its value',
+        cellA.ok && !cellA.err && cellA.value.indexOf('4.14') >= 0, JSON.stringify(cellA));
+
+      // A slider drag must reach the server once, not once per pixel.
+      let patches = 0;
+      cdp.onEvent = (m) => {
+        if (m.method === 'Network.requestWillBeSent' && /\/rest\/v1\/threads/.test(m.params.request.url) &&
+            (m.params.request.method === 'PATCH' || m.params.request.method === 'POST')) patches++;
+      };
+      await cdp.send('Network.enable');
+      patches = 0;
+      const drag = await cdp.evaluate(`
+        const input = document.querySelector('#messages input[data-slider="m2"]');
+        if (!input) return { found: false };
+        for (let v = 210; v <= 400; v += 10) {
+          input.value = String(v);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(z => setTimeout(z, 40));
+        }
+        await new Promise(z => setTimeout(z, 3000));
+        return { found: true, value: input.value, saved: Labpad.live.current() };
+      `);
+      check('dragging a slider writes to the server once, not twenty times',
+        drag.found && patches === 1, patches + ' writes, value ' + (drag && drag.value));
+      const sliderB = await cdpB.evaluate(`
+        const input = document.querySelector('#messages input[data-slider="m2"]');
+        for (let i = 0; i < 100; i++) {
+          const el = document.querySelector('#messages input[data-slider="m2"]');
+          if (el && el.value === '400') return { ok: true, ms: i * 100 };
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return { ok: false, value: el ? el.value : 'none' };
+      `);
+      check('the other browser follows the slider without a reload', sliderB.ok, JSON.stringify(sliderB));
+      cdp.onEvent = null;
+      await cdp.send('Network.disable');
+
+      // The server goes away: the thread must keep working and say so.
+      await cdp.send('Network.enable');
+      await cdp.send('Network.setBlockedURLs', { urls: ['*evjgmxnvmllxhhrhtthf.supabase.co*'] });
+      const TEXT_C = 'From Jay ' + RUN + ': written while the server is away';
+      const offline = await cdp.evaluate(`
+        const ta = document.getElementById('msg-input');
+        ta.value = ${JSON.stringify(TEXT_C)};
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('msg-send').click();
+        await new Promise(z => setTimeout(z, 2500));
+        let banner = '';
+        for (let i = 0; i < 40; i++) {
+          banner = (document.getElementById('live-banner') || {}).textContent || '';
+          if (/cannot be reached|offline/i.test(banner)) break;
+          await new Promise(z => setTimeout(z, 150));
+        }
+        const stored = JSON.parse(localStorage.getItem('labpad.v7') || '{}');
+        const t = (stored.threads || []).find(x => x.live && x.live.id === ${JSON.stringify(liveId)});
+        return {
+          banner: banner,
+          inPage: document.getElementById('messages').textContent.indexOf(${JSON.stringify(TEXT_C)}) >= 0,
+          inStore: !!t && JSON.stringify(t).indexOf(${JSON.stringify(TEXT_C)}) >= 0,
+          state: Labpad.live.state(${JSON.stringify(liveId)}),
+          stillComputes: !!document.querySelector('#messages .cell-out .val')
+        };
+      `);
+      check('with the server unreachable the thread says it is offline',
+        /offline|cannot be reached/i.test(offline.banner) && offline.state === 'offline', JSON.stringify(offline).slice(0, 240));
+      check('nothing written while offline is lost: it is on the page and in this browser',
+        offline.inPage && offline.inStore, JSON.stringify({ inPage: offline.inPage, inStore: offline.inStore }));
+      check('the rest of the page still works offline', offline.stillComputes, String(offline.stillComputes));
+      shot.liveOffline = await cdp.shot(path.join(OUT, 'live-offline.png'));
+
+      // The server comes back: the held message goes out.
+      await cdp.send('Network.setBlockedURLs', { urls: [] });
+      await cdp.evaluate(`window.dispatchEvent(new Event('online')); return true;`);
+      const recovered = await cdp.evaluate(`
+        for (let i = 0; i < 120; i++) {
+          if (Labpad.live.state(${JSON.stringify(liveId)}) === 'live') return { ok: true, ms: i * 100 };
+          await new Promise(z => setTimeout(z, 150));
+        }
+        return { ok: false, state: Labpad.live.state(${JSON.stringify(liveId)}) };
+      `);
+      const delivered = await cdpB.evaluate(`
+        for (let i = 0; i < 150; i++) {
+          if (document.getElementById('messages').textContent.indexOf(${JSON.stringify(TEXT_C)}) >= 0) return { ok: true, ms: i * 100 };
+          await new Promise(z => setTimeout(z, 100));
+        }
+        return { ok: false };
+      `);
+      check('when the server comes back the thread reconnects', recovered.ok, JSON.stringify(recovered));
+      check('the message written offline reaches the other browser',
+        delivered.ok, JSON.stringify(delivered));
+      await cdp.send('Network.disable');
+
+      // A link is still a link: v6 sharing has not been replaced.
+      const stillShare = await cdp.evaluate(`
+        document.getElementById('share-open').click();
+        await new Promise(z => setTimeout(z, 900));
+        const out = {
+          link: document.getElementById('share-link').value,
+          status: document.getElementById('share-status').textContent,
+          liveLink: document.getElementById('live-link').value
+        };
+        document.getElementById('share-close').click();
+        return out;
+      `);
+      check('the snapshot link still builds for a thread that is live',
+        /#s=/.test(stillShare.link) && stillShare.liveLink === liveUrl,
+        (stillShare.status || '').slice(0, 90));
+
+      shot.live = await cdpB.shot(path.join(OUT, 'live.png'));
+    } finally {
+      try { chromeB.kill('SIGKILL'); } catch (e) { /* already gone */ }
+    }
 
     const pass = checks.filter(c => c.pass).length;
     for (const c of checks) console.log((c.pass ? 'PASS ' : 'FAIL ') + c.name + (c.pass ? '' : '   >> ' + String(c.detail).slice(0, 500)));

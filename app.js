@@ -2,22 +2,35 @@
  * per-thread documents, results shared between threads, sliders, and a message
  * box that evaluates, plots and converts on its own. A thread can also travel
  * as a link: the whole thread is packed into the URL, so two people can pass a
- * conversation back and forth without a server.
- * Static single page: state lives in memory and in localStorage. No backend.
+ * conversation back and forth without a server. A thread can be made live
+ * instead: it is stored as one row in a Postgres table (Supabase) and both
+ * sides follow that row over a realtime socket, so a message or a cell shows up
+ * for the other person as it is posted.
+ * Static single page: state lives in memory, in localStorage and, for a live
+ * thread, in one row on the server.
  */
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v6';
-  var STORE_OLD = ['labpad.v5', 'labpad.v4', 'labpad.v3'];
+  var STORE = 'labpad.v7';
+  var STORE_OLD = ['labpad.v6', 'labpad.v5', 'labpad.v4', 'labpad.v3'];
 
   // The version this page reports. CHANGELOG.md carries one line per release and
   // each release is tagged in git; the three move together.
-  var VERSION = '6.0';
+  var VERSION = '7.0';
 
   // One entry per release, newest first. CHANGELOG.md says the same thing in the
   // repository, and each release carries a git tag of the same number.
   var CHANGELOG = [
+    {
+      v: '7.0',
+      lines: [
+        'Make live puts the thread on a server: one row, one short id, a link like #t=abc. Anyone who opens the live link sees a message or a cell as it is posted, without reloading.',
+        'A write is debounced, so dragging a slider reaches the server once; a write that lands on top of someone else is merged against their version instead of overwriting it, so no message is lost.',
+        'If the server cannot be reached the thread says it is offline, keeps every change in this browser, and sends them when the connection is back.',
+        'The v6 link still works: a thread still travels as a URL with no server at all.'
+      ]
+    },
     {
       v: '6.0',
       lines: [
@@ -77,10 +90,26 @@
   // nobody's words are shown under someone else's name.
   var GUEST_HUE = 268;
 
+  // In a live thread the words carry the browser that wrote them, so the other
+  // side shows a name instead of "You". Everywhere else the writer is "you".
+  function ownAuthor(thread) {
+    if (thread && thread.live && thread.live.me) return 'p:' + thread.live.me;
+    return 'you';
+  }
+
   function authorOf(thread, id) {
     if (id === 'guest') {
       var from = thread && thread.share && thread.share.from;
       return { name: from || 'Guest', role: 'shared with you', hue: GUEST_HUE };
+    }
+    // A live thread names its authors by browser ("p:7k3a"), because two people
+    // writing at the same time must not both be "you".
+    if (/^p:/.test(String(id))) {
+      var cid = String(id).slice(2);
+      var L = (thread && thread.live) || {};
+      if (L.me === cid) return { name: myName() || 'You', role: '', hue: 152 };
+      var people = L.people || {};
+      return { name: people[cid] || 'Guest', role: 'live', hue: hueFor(cid) };
     }
     return AUTHORS[id] || { name: String(id), role: '', hue: 200 };
   }
@@ -567,8 +596,12 @@
     return saved;
   }
 
-  function save() {
+  // Every local change lands here, so this is also where a live thread is told
+  // it has something to send. A merge from the server passes remote: true, or
+  // the answer would be written straight back out again.
+  function save(opts) {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* private mode */ }
+    if (!(opts && opts.remote)) liveTouch(activeThread());
   }
 
   function nowLabel() {
@@ -806,6 +839,7 @@
     // evaluates is the number the label reads.
     pos = parseFloat(pos.toPrecision(4));
     item.sliderPos = pos;
+    item.t = Date.now();
     if (!(opts && opts.quiet)) save();
     refreshLive(thread);
     return true;
@@ -1234,6 +1268,7 @@
     computeThread(thread);
     document.getElementById('thread-title').textContent = thread.title;
     renderShareBanner(thread);
+    renderLiveBanner(thread);
 
     var cells = 0;
     flatten(thread).forEach(function (it) { if (it.cell) cells++; });
@@ -1317,12 +1352,16 @@
 
   function nextId(thread, prefix) {
     var max = 0;
-    var re = new RegExp('^' + prefix + '(\\d+)$');
+    var re = new RegExp('^' + prefix + '(\\d+)(?:-|$)');
     flatten(thread).forEach(function (it) {
       var m = re.exec(it.id);
       if (m) max = Math.max(max, parseInt(m[1], 10));
     });
-    return prefix + (max + 1);
+    var id = prefix + (max + 1);
+    // In a live thread two people can add the next message at the same moment.
+    // The browser's tag keeps the two m12s apart, so neither is taken for the
+    // other when the copies are merged.
+    return thread && thread.live ? id + '-' + clientId() : id;
   }
 
   function nextThreadId() {
@@ -1343,7 +1382,7 @@
   function addCell(expr, author) {
     var thread = activeThread();
     if (!thread || !expr.trim()) return;
-    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), cell: expr.trim(), replies: [] };
+    var msg = { id: nextId(thread, 'm'), author: author || ownAuthor(thread), at: nowLabel(), t: Date.now(), cell: expr.trim(), replies: [] };
     if (replyTo) {
       var parent = itemById(thread, replyTo);
       if (parent && thread.messages.indexOf(parent) >= 0) {
@@ -1363,7 +1402,7 @@
     var thread = activeThread();
     if (!thread) return;
     if (!text && !extra) return;
-    var msg = { id: nextId(thread, 'm'), author: author || 'you', at: nowLabel(), replies: [] };
+    var msg = { id: nextId(thread, 'm'), author: author || ownAuthor(thread), at: nowLabel(), t: Date.now(), replies: [] };
     if (text) msg.text = text.trim();
     if (extra) {
       for (var k in extra) {
@@ -2652,6 +2691,19 @@
       ]
     },
     {
+      title: 'A live thread',
+      rows: [
+        ['Make live (in the Share panel)', 'Publishes this thread as one row on a server and gives it a short id and a link like #t=abc123. Whoever opens that link sees what you post as you post it.'],
+        ['Opening a live link', 'The thread opens by itself, tagged in the banner with its id, and both sides follow the same row: a message, a cell, a document edit or a slider position appears on the other side within a second or two, with no reload.'],
+        ['The banner under the title', 'live: connected. connecting: the socket is still opening and your changes are queued. offline: the server cannot be reached, everything you add is kept in this browser and sent when it is back.'],
+        ['Two people writing at once', 'A write only lands if nobody has written since; if someone has, their version is merged in and both messages survive. A new message carries the writing browser in its id, so two people adding one at the same time do not overwrite each other.'],
+        ['Your name', 'Set it in the Share panel before you post, or the other side sees Guest.'],
+        ['A slider drag', 'Posts once, when the drag settles, not once per pixel.'],
+        ['What a live thread is not', 'There are no accounts and no permissions: anyone with the id can read and write it. The id is the only secret.'],
+        ['The link is still there', 'Share still builds a snapshot link of the thread as it stands, and that link opens with no server at all.']
+      ]
+    },
+    {
       title: 'When something is wrong',
       rows: [
         ['cannot add J and a plain number', 'The dimensions disagree. This box refuses rather than handing back a number.'],
@@ -2926,6 +2978,7 @@
     if (nameInput) nameInput.value = myName();
     overlay.hidden = false;
     buildSharePanel();
+    buildLivePanel();
     if (nameInput) nameInput.focus();
   }
 
@@ -3140,10 +3193,748 @@
     });
   }
 
+  /* ------------------------------------------------------------ live thread */
+  // A live thread lives on the server: one row in a Postgres table, the whole
+  // thread in a jsonb column, and a realtime subscription on that row. Two
+  // people who hold the link see each other's messages and cells as they
+  // arrive, without reloading. The v6 link is still there: a live thread can be
+  // packed into a URL as well, and a URL still opens on its own with no server.
+  //
+  // What makes this safe to use:
+  //  - a write is a compare-and-swap on updated_at, so a write that would land
+  //    on top of someone else's is retried against their version instead;
+  //  - the retry merges by message id, so both messages survive;
+  //  - a write is debounced, so a slider drag reaches the server once;
+  //  - a failed write keeps the change here and retries, and the thread says
+  //    it is offline rather than pretending the write landed.
+
+  var LIVE_TAG = '#t=';
+  var LIVE_DEBOUNCE = 700;        // a slider drag writes once, not sixty times
+  var LIVE_TIMEOUT = 8000;        // a request that hangs is a request that failed
+  var LIVE_BACKOFF = [2000, 6000, 15000, 30000, 60000];
+  var CLIENT_KEY = 'labpad.client';
+  var livePushTimers = {};
+
+  function liveConfig() {
+    var conf = (typeof window !== 'undefined' && window.LABPAD_CONFIG) || {};
+    var s = conf.supabase || {};
+    if (!s.url || !s.key) return null;
+    return { url: String(s.url).replace(/\/+$/, ''), key: String(s.key), table: s.table || 'threads' };
+  }
+
+  function liveHeaders(cfg, extra) {
+    var h = {
+      'apikey': cfg.key,
+      'Authorization': 'Bearer ' + cfg.key,
+      'Content-Type': 'application/json'
+    };
+    if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+    return h;
+  }
+
+  function liveRand(n) {
+    var alphabet = 'abcdefghijkmnpqrstuvwxyz23456789';
+    var out = '';
+    var buf = new Uint8Array(n);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(buf);
+    else for (var j = 0; j < n; j++) buf[j] = Math.floor(Math.random() * 256);
+    for (var i = 0; i < n; i++) out += alphabet.charAt(buf[i] % alphabet.length);
+    return out;
+  }
+
+  // A short tag for this browser, so two people adding a cell at the same time
+  // do not both call it m12.
+  function clientId() {
+    var v = '';
+    try { v = localStorage.getItem(CLIENT_KEY) || ''; } catch (e) { /* private mode */ }
+    if (!v) {
+      v = liveRand(4);
+      try { localStorage.setItem(CLIENT_KEY, v); } catch (e) { /* private mode */ }
+    }
+    return v;
+  }
+
+  function hueFor(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return h;
+  }
+
+  function liveThreadById(id) {
+    for (var i = 0; i < state.threads.length; i++) {
+      if (state.threads[i].live && state.threads[i].live.id === id) return state.threads[i];
+    }
+    return null;
+  }
+
+  function nextLiveThreadId() {
+    var max = 0;
+    state.threads.forEach(function (t) {
+      var m = /^lv(\d+)$/.exec(t.id);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return 'lv' + (max + 1);
+  }
+
+  function liveTokenFromHash() {
+    var m = /(?:^#|&)t=([a-z0-9]{4,40})/.exec(String(location.hash || ''));
+    return m ? m[1] : null;
+  }
+
+  function liveUrl(id) {
+    return shareBase() + LIVE_TAG + id;
+  }
+
+  /* ------------------------------------------------------ what a row holds */
+
+  // The row's jsonb is the thread as it reads, with every item stamped in
+  // milliseconds so a merge can tell which of two versions of one message is
+  // newer. Runtime values (_res, chart samples) stay out of it.
+  function liveDoc(thread) {
+    var L = thread.live || {};
+    var clean = shareClean(thread);
+    // Every write carries the writer's name, so the other side never has to
+    // show a message from "Guest" because a name was set after the thread was
+    // published.
+    var people = {};
+    var src = L.people || {};
+    Object.keys(src).forEach(function (k) { people[k] = src[k]; });
+    if (L.me) people[L.me] = myName() || src[L.me] || 'Guest';
+    return {
+      v: 1,
+      title: clean.title,
+      titleAt: L.titleAt || 0,
+      epoch: L.epoch || 0,
+      people: people,
+      messages: clean.messages || [],
+      docs: clean.docs || []
+    };
+  }
+
+  // Everything a live thread needs before it can be published: a time stamp on
+  // every message, and its author named by browser rather than "you", so the
+  // other side sees a name instead of claiming the words.
+  function livePrepare(thread) {
+    var cid = thread.live.me;
+    var base = thread.live.epoch || Date.now();
+    thread.live.epoch = base;
+    var i = 0;
+    flatten(thread).forEach(function (it) {
+      if (it.author === 'you') it.author = 'p:' + cid;
+      if (typeof it.t !== 'number') it.t = base + (i++);
+    });
+    thread.live.people = thread.live.people || {};
+    thread.live.people[cid] = myName() || 'Guest';
+  }
+
+  /* ------------------------------------------------------------- transport */
+
+  function liveFetch(url, opts) {
+    if (typeof fetch !== 'function') return Promise.reject(new Error('this browser cannot reach the server'));
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (ctl) opts.signal = ctl.signal;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, LIVE_TIMEOUT);
+    return fetch(url, opts).then(function (res) {
+      clearTimeout(timer);
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          var err = new Error(liveHttpMessage(res.status, text));
+          err.status = res.status;
+          throw err;
+        }, function () {
+          var err = new Error('the server answered ' + res.status);
+          err.status = res.status;
+          throw err;
+        });
+      }
+      if (res.status === 204) return [];
+      return res.json().catch(function () { return []; });
+    }, function (err) {
+      clearTimeout(timer);
+      throw new Error(err && err.name === 'AbortError' ? 'the server did not answer in time' : 'the server could not be reached');
+    });
+  }
+
+  function liveHttpMessage(status, text) {
+    var detail = '';
+    try { detail = JSON.parse(text).message || ''; } catch (e) { detail = String(text || '').slice(0, 120); }
+    if (status === 401 || status === 403) return 'the server refused this browser: ' + (detail || 'permission denied');
+    if (status === 404) return 'the thread is no longer on the server';
+    if (status === 409) return 'that id is already taken';
+    return 'the server answered ' + status + (detail ? ': ' + detail : '');
+  }
+
+  function liveRowUrl(cfg, id, extra) {
+    var q = '/rest/v1/' + cfg.table + '?select=id,title,data,updated_at&id=eq.' + encodeURIComponent(id);
+    return cfg.url + q + (extra || '');
+  }
+
+  function liveGetRow(cfg, id) {
+    return liveFetch(liveRowUrl(cfg, id), { headers: liveHeaders(cfg) }).then(function (rows) {
+      return rows && rows.length ? rows[0] : null;
+    });
+  }
+
+  /* --------------------------------------------------------- making it live */
+
+  function makeLive(thread, opts, attempt) {
+    var cfg = liveConfig();
+    if (!cfg) return Promise.reject(new Error('this build has no live server configured'));
+    if (!thread) return Promise.reject(new Error('no thread to publish'));
+    if (thread.live && thread.live.id) return Promise.resolve(thread.live.id);
+    attempt = attempt || 0;
+    var wanted = opts && opts.id ? String(opts.id) : '';
+    var cid = clientId();
+    thread.live = {
+      me: cid,
+      people: {},
+      state: 'connecting',
+      epoch: Date.now(),
+      titleAt: 0,
+      dirty: false
+    };
+    livePrepare(thread);
+    var id = wanted || liveRand(10);
+    var doc = liveDoc(thread);
+    var iso = new Date().toISOString();
+    save({ remote: true });
+    render();
+    return liveFetch(cfg.url + '/rest/v1/' + cfg.table, {
+      method: 'POST',
+      headers: liveHeaders(cfg, { Prefer: 'return=representation' }),
+      body: JSON.stringify({ id: id, title: doc.title, data: doc, updated_at: iso })
+    }).then(function (rows) {
+      if (!rows || !rows.length) throw new Error('the server did not send back the row it stored');
+      thread.live.id = id;
+      thread.live.base = rows[0].updated_at || iso;
+      thread.live.state = 'live';
+      thread.live.error = '';
+      save({ remote: true });
+      if (activeThread() === thread) {
+        try { history.replaceState(null, '', LIVE_TAG + id); } catch (e) { /* file:// */ }
+      }
+      render();
+      liveSubscribe(id);
+      return id;
+    }).catch(function (err) {
+      if (err.status === 409 && attempt < 3) {
+        // That id is already a thread. Either the name is taken (a new one
+        // costs nothing) or the caller asked for a particular id: then read
+        // what is there, keep it, and write this thread on top of it.
+        if (!wanted) {
+          thread.live = null;
+          return makeLive(thread, null, attempt + 1);
+        }
+        return liveGetRow(cfg, id).then(function (rec) {
+          if (!rec) throw err;
+          thread.live.id = id;
+          thread.live.base = rec.updated_at;
+          thread.live.state = 'connecting';
+          mergeRemote(thread, rec);
+          thread.live.dirty = true;
+          save({ remote: true });
+          render();
+          liveSubscribe(id);
+          livePush(id);
+          return id;
+        });
+      }
+      thread.live.state = 'offline';
+      thread.live.error = err.message;
+      save({ remote: true });
+      render();
+      throw err;
+    });
+  }
+
+  /* ------------------------------------------------------------- publishing */
+
+  function liveTouch(thread) {
+    if (!thread || !thread.live || !thread.live.id) return;
+    thread.live.dirty = true;
+    liveSchedule(thread.live.id, LIVE_DEBOUNCE);
+  }
+
+  function liveSchedule(id, delay) {
+    if (livePushTimers[id]) clearTimeout(livePushTimers[id]);
+    livePushTimers[id] = setTimeout(function () {
+      livePushTimers[id] = null;
+      livePush(id);
+    }, delay || 0);
+  }
+
+  function livePush(id) {
+    var thread = liveThreadById(id);
+    if (!thread || !thread.live) return;
+    var cfg = liveConfig();
+    var L = thread.live;
+    if (!cfg) { L.state = 'offline'; L.error = 'no live server configured'; renderLiveBanner(); return; }
+    if (L.pushing) { L.again = true; return; }
+    L.pushing = true;
+    var doc = liveDoc(thread);
+    var iso = new Date().toISOString();
+    // updated_at is the version: the write only lands if nobody wrote since we
+    // read. If somebody did, the answer is an empty list, not an overwrite.
+    var url = cfg.url + '/rest/v1/' + cfg.table + '?id=eq.' + encodeURIComponent(id) +
+      (L.base ? '&updated_at=eq.' + encodeURIComponent(L.base) : '');
+    liveFetch(url, {
+      method: 'PATCH',
+      headers: liveHeaders(cfg, { Prefer: 'return=representation' }),
+      body: JSON.stringify({ title: doc.title, data: doc, updated_at: iso })
+    }).then(function (rows) {
+      L.pushing = false;
+      if (!rows || !rows.length) return liveConflict(thread);
+      L.base = rows[0].updated_at || iso;
+      L.dirty = false;
+      L.state = 'live';
+      L.error = '';
+      L.fails = 0;
+      renderLiveBanner();
+      if (L.again) { L.again = false; liveSchedule(id, 40); }
+    }).catch(function (err) {
+      L.pushing = false;
+      liveFailed(thread, err);
+    });
+  }
+
+  // Somebody else's write got there first. Read their version, merge it in (so
+  // nothing they wrote is lost), then write the merged thread on top of it.
+  function liveConflict(thread) {
+    var L = thread.live;
+    L.conflicts = (L.conflicts || 0) + 1;
+    if (L.conflicts > 5) {
+      L.conflicts = 0;
+      return liveFailed(thread, new Error('someone else is writing at the same time; kept here and retried'));
+    }
+    return liveGetRow(liveConfig(), L.id).then(function (rec) {
+      if (!rec) throw new Error('the thread is no longer on the server');
+      mergeRemote(thread, rec);
+      L.dirty = true;
+      liveSchedule(L.id, 120);
+    }).catch(function (err) { liveFailed(thread, err); });
+  }
+
+  function liveFailed(thread, err) {
+    var L = thread.live;
+    if (!L) return;
+    L.state = 'offline';
+    L.error = err && err.message ? err.message : String(err);
+    L.dirty = true;
+    L.fails = (L.fails || 0) + 1;
+    var wait = LIVE_BACKOFF[Math.min(L.fails - 1, LIVE_BACKOFF.length - 1)];
+    liveSchedule(L.id, wait);
+    save({ remote: true });
+    renderLiveBanner();
+  }
+
+  /* -------------------------------------------------------------- receiving */
+
+  // Merge a row from the server into the local thread. Nothing local is thrown
+  // away: items are matched by id, the newer copy of an item wins, and replies
+  // are merged on their own.
+  function mergeRemote(thread, rec) {
+    var data = (rec && rec.data) || {};
+    var L = thread.live;
+    if (!L) return false;
+    var changed = false;
+    if (data.people) {
+      L.people = L.people || {};
+      Object.keys(data.people).forEach(function (k) {
+        if (L.people[k] !== data.people[k]) { L.people[k] = data.people[k]; changed = true; }
+      });
+    }
+    var titleAt = typeof data.titleAt === 'number' ? data.titleAt : 0;
+    if (data.title && titleAt > (L.titleAt || 0) && data.title !== thread.title) {
+      thread.title = String(data.title);
+      L.titleAt = titleAt;
+      changed = true;
+    }
+    if (mergeList(thread.messages, data.messages || [])) changed = true;
+    if (!Array.isArray(thread.docs)) thread.docs = [];
+    if (mergeList(thread.docs, data.docs || [])) changed = true;
+    if (rec.updated_at) L.base = rec.updated_at;
+    if (changed) {
+      save({ remote: true });
+      liveRepaint(thread);
+    }
+    return changed;
+  }
+
+  function itemText(it) {
+    return String(it && it.text || '') + '\u0000' + String(it && it.cell || '') + '\u0000' + String(it && it.title || '');
+  }
+
+  function mergeList(local, remote) {
+    var changed = false;
+    var index = {};
+    local.forEach(function (it) { index[it.id] = it; });
+    remote.forEach(function (rit) {
+      if (!rit || typeof rit.id !== 'string') return;
+      var lit = index[rit.id];
+      if (!lit) {
+        local.push(rit);
+        index[rit.id] = rit;
+        changed = true;
+        return;
+      }
+      // Two different items wearing the same id: keep both rather than letting
+      // one message stand in for the other.
+      if (lit.author !== rit.author || itemText(lit) !== itemText(rit)) {
+        var alt = uniqueId(local, rit.id + '-' + clientTag(rit));
+        rit = reidItem(rit, alt);
+        local.push(rit);
+        index[rit.id] = rit;
+        changed = true;
+        return;
+      }
+      if (mergeItem(lit, rit)) changed = true;
+    });
+    if (changed) sortByTime(local);
+    return changed;
+  }
+
+  function mergeItem(lit, rit) {
+    var changed = false;
+    if ((rit.t || 0) > (lit.t || 0)) {
+      Object.keys(rit).forEach(function (k) {
+        if (k === 'replies' || k.charAt(0) === '_') return;
+        lit[k] = rit[k];
+      });
+      changed = true;
+    }
+    if (Array.isArray(rit.replies)) {
+      lit.replies = lit.replies || [];
+      if (mergeList(lit.replies, rit.replies)) changed = true;
+    }
+    return changed;
+  }
+
+  function clientTag(it) {
+    var m = /^p:([a-z0-9]+)$/.exec(String(it && it.author || ''));
+    return m ? m[1] : 'x';
+  }
+
+  function uniqueId(list, base) {
+    var have = {};
+    list.forEach(function (it) { have[it.id] = true; });
+    var id = base;
+    var n = 2;
+    while (have[id]) { id = base + '-' + n; n++; }
+    return id;
+  }
+
+  // A renamed item's own references follow it, so a cell that pointed at it
+  // still does.
+  function reidItem(item, id) {
+    var oldId = item.id;
+    item.id = id;
+    (function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      Object.keys(node).forEach(function (k) {
+        var v = node[k];
+        if (typeof v === 'string') {
+          node[k] = v.split('@' + oldId).join('@' + id);
+        } else if (v && typeof v === 'object') {
+          walk(v);
+        }
+      });
+    })(item);
+    item.id = id;
+    return item;
+  }
+
+  function sortByTime(list) {
+    var all = list.every(function (it) { return typeof it.t === 'number'; });
+    if (!all) return;
+    list.sort(function (a, b) { return (a.t || 0) - (b.t || 0); });
+  }
+
+  // A new message while a slider is being dragged must not rebuild the slider
+  // under the finger: wait for the drag to end.
+  var livePendingRender = false;
+
+  function liveRepaint(thread) {
+    if (activeThread() !== thread) { renderSidebar(); return; }
+    var el = document.activeElement;
+    if (el && el.matches && el.matches('input[data-slider]')) { livePendingRender = true; return; }
+    render();
+  }
+
+  /* -------------------------------------------------------------- realtime */
+
+  var liveSock = { id: null, ws: null, ref: 0, beat: null, timer: null, fails: 0 };
+
+  function liveUnsubscribe() {
+    if (liveSock.beat) { clearInterval(liveSock.beat); liveSock.beat = null; }
+    if (liveSock.timer) { clearTimeout(liveSock.timer); liveSock.timer = null; }
+    if (liveSock.ws) {
+      var ws = liveSock.ws;
+      liveSock.ws = null;
+      liveSock.id = null;
+      try { ws.close(); } catch (e) { /* already gone */ }
+    }
+  }
+
+  function liveSubscribe(id) {
+    liveUnsubscribe();
+    liveSock.id = id;
+    liveSock.fails = 0;
+    liveConnect(id);
+  }
+
+  function liveConnect(id) {
+    var cfg = liveConfig();
+    if (!cfg || typeof WebSocket === 'undefined') return;
+    var url = cfg.url.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' +
+      encodeURIComponent(cfg.key) + '&vsn=1.0.0';
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { liveReconnect(id); return; }
+    liveSock.ws = ws;
+    liveSock.ref = 0;
+    ws.onopen = function () {
+      if (liveSock.ws !== ws) return;
+      ws.send(JSON.stringify({
+        topic: 'realtime:public:' + cfg.table + ':id=eq.' + id,
+        event: 'phx_join',
+        payload: {
+          config: { postgres_changes: [{ event: '*', schema: 'public', table: cfg.table, filter: 'id=eq.' + id }] },
+          access_token: cfg.key
+        },
+        ref: String(++liveSock.ref)
+      }));
+      liveSock.beat = setInterval(function () {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++liveSock.ref) }));
+        }
+      }, 25000);
+    };
+    ws.onmessage = function (ev) {
+      if (liveSock.ws !== ws) return;
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.event === 'phx_reply' && msg.payload) {
+        if (msg.payload.status === 'ok') {
+          liveSock.fails = 0;
+          liveState(id, 'live');
+        } else {
+          liveState(id, 'offline', 'the server refused the subscription: ' +
+            String((msg.payload.response && msg.payload.response.reason) || msg.payload.status));
+        }
+        return;
+      }
+      if (msg.event === 'postgres_changes') liveChange(id, msg.payload);
+    };
+    ws.onclose = function () {
+      if (liveSock.ws !== ws) return;
+      liveSock.ws = null;
+      if (liveSock.beat) { clearInterval(liveSock.beat); liveSock.beat = null; }
+      liveReconnect(id);
+    };
+    ws.onerror = function () { /* onclose carries the recovery */ };
+  }
+
+  function liveReconnect(id) {
+    if (liveSock.id !== id) return;
+    if (liveSock.timer) return;
+    var wait = LIVE_BACKOFF[Math.min(liveSock.fails, LIVE_BACKOFF.length - 1)];
+    liveSock.fails++;
+    liveSock.timer = setTimeout(function () {
+      liveSock.timer = null;
+      if (liveSock.id === id) liveConnect(id);
+    }, wait);
+  }
+
+  function liveState(id, stateName, detail) {
+    var thread = liveThreadById(id);
+    if (!thread || !thread.live) return;
+    thread.live.state = stateName;
+    if (detail) thread.live.error = detail;
+    if (stateName === 'live') thread.live.error = '';
+    renderLiveBanner();
+  }
+
+  function liveChange(id, payload) {
+    var rec = payload && payload.data && payload.data.record;
+    if (!rec) return;
+    var thread = liveThreadById(id);
+    if (!thread || !thread.live) return;
+    // Our own write coming back: nothing to do.
+    if (rec.updated_at && rec.updated_at === thread.live.base) return;
+    mergeRemote(thread, rec);
+    if (thread.live.dirty) liveSchedule(id, LIVE_DEBOUNCE);
+  }
+
+  /* ------------------------------------------------------------ opening one */
+
+  function openLive(id, attempt) {
+    var cfg = liveConfig();
+    if (!cfg) {
+      showLiveError('this build has no live server configured');
+      return Promise.resolve(null);
+    }
+    var have = liveThreadById(id);
+    if (have) {
+      activeId = have.id;
+      replyTo = null;
+      editingDoc = null;
+      view = 'thread';
+      render();
+      liveSubscribe(id);
+      if (have.live.dirty) liveSchedule(id, 200);
+      return Promise.resolve(have);
+    }
+    return liveGetRow(cfg, id).then(function (rec) {
+      if (!rec) throw new Error('there is no live thread with that id');
+      var thread = importLive(rec);
+      render();
+      liveSubscribe(id);
+      return thread;
+    }).catch(function (err) {
+      showLiveError(err.message, id);
+      return null;
+    });
+  }
+
+  function importLive(rec) {
+    var data = rec.data || {};
+    var cid = clientId();
+    var thread = {
+      id: nextLiveThreadId(),
+      title: String(data.title || 'Live thread'),
+      messages: data.messages || [],
+      docs: data.docs || [],
+      live: {
+        id: rec.id,
+        me: cid,
+        base: rec.updated_at,
+        people: data.people || {},
+        titleAt: typeof data.titleAt === 'number' ? data.titleAt : 0,
+        epoch: data.epoch || 0,
+        state: 'connecting',
+        error: '',
+        dirty: false
+      }
+    };
+    state.threads.push(thread);
+    activeId = thread.id;
+    replyTo = null;
+    editingDoc = null;
+    view = 'thread';
+    save({ remote: true });
+    return thread;
+  }
+
+  function showLiveError(message, id) {
+    var el = document.getElementById('live-banner');
+    if (!el) return;
+    el.className = 'share-banner live-banner live-banner-error';
+    el.innerHTML = '<span class="share-tag">live</span>This live thread did not load: ' +
+      esc(message) + '. The rest of the page still works, and it will try again when the connection is back.';
+    el.hidden = false;
+    if (id && !liveRetryTimer) {
+      liveRetryTimer = setTimeout(function () {
+        liveRetryTimer = null;
+        if (liveTokenFromHash() === id && !liveThreadById(id)) openLive(id);
+      }, 15000);
+    }
+  }
+
+  var liveRetryTimer = null;
+
+  /* --------------------------------------------------------------- the UI */
+
+  function renderLiveBanner(thread) {
+    var el = document.getElementById('live-banner');
+    if (!el) return;
+    var t = thread || activeThread();
+    var L = t && t.live;
+    if (!L || !L.id) {
+      el.hidden = true;
+      el.innerHTML = '';
+      el.className = 'share-banner live-banner';
+      return;
+    }
+    var stateName = L.state || 'connecting';
+    el.className = 'share-banner live-banner live-' + stateName;
+    var html = '';
+    if (stateName === 'offline') {
+      html = '<span class="share-tag">offline</span><b>This thread is live, but the server cannot be reached.</b> ' +
+        'Everything you add is kept in this browser and sent as soon as it is back.' +
+        (L.error ? '<span class="share-missing">' + esc(L.error) + '</span>' : '');
+    } else if (stateName === 'connecting') {
+      html = '<span class="share-tag">live</span>Live thread <code>' + esc(L.id) + '</code>: connecting to the server, so you can already write.';
+    } else {
+      html = '<span class="share-tag">live</span>Live thread <code>' + esc(L.id) + '</code>. ' +
+        'Anyone with the link sees a message or a cell as it is posted. ' +
+        '<button type="button" class="link-btn" data-act="live-copy">Copy live link</button>';
+    }
+    el.innerHTML = html;
+    el.hidden = false;
+  }
+
+  function liveStatusText() {
+    var t = activeThread();
+    var L = t && t.live;
+    if (!L || !L.id) return '';
+    var who = (L.people && Object.keys(L.people).length) ? Object.keys(L.people).map(function (k) { return L.people[k]; }).join(', ') : '';
+    if (L.state === 'offline') return 'Offline. The thread is saved in this browser and will be sent when the server is back. ' + (L.error || '');
+    if (L.state === 'connecting') return 'Connecting to the server. Your changes are kept here and will be sent.';
+    return 'Live. Anyone with the link sees what you post as you post it' + (who ? '. In this thread: ' + who : '') + '.';
+  }
+
+  function buildLivePanel() {
+    var t = activeThread();
+    var L = t && t.live;
+    var make = document.getElementById('live-make');
+    var status = document.getElementById('live-status');
+    var link = document.getElementById('live-link');
+    var copy = document.getElementById('live-copy');
+    var lead = document.getElementById('live-lead');
+    if (!make || !status || !link) return;
+    if (L && L.id) {
+      make.hidden = true;
+      if (lead) lead.hidden = true;
+      link.hidden = false;
+      link.value = liveUrl(L.id);
+      copy.hidden = false;
+      status.hidden = false;
+      status.className = 'share-status' + (L.state === 'offline' ? ' share-long' : ' share-ok');
+      status.textContent = liveStatusText();
+    } else {
+      make.hidden = false;
+      make.disabled = !liveConfig();
+      make.textContent = 'Make live';
+      if (lead) lead.hidden = false;
+      link.hidden = true;
+      link.value = '';
+      copy.hidden = true;
+      status.hidden = true;
+      status.textContent = '';
+    }
+  }
+
+  function copyLiveLink() {
+    var t = activeThread();
+    if (!t || !t.live || !t.live.id) return;
+    var url = liveUrl(t.live.id);
+    function done(ok) {
+      var status = document.getElementById('live-status');
+      if (status) {
+        status.hidden = false;
+        status.textContent = (ok ? 'Live link copied. ' : 'The link is selected: press and hold and choose Copy. ') + url;
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(url).then(function () { return done(true); }, function () { return done(false); });
+    }
+    done(false);
+    return Promise.resolve(false);
+  }
+
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex],[data-plot-zoom],[data-plot-reset],#version-badge,#share-open,#share-close,#share-copy,#share-trim');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex],[data-plot-zoom],[data-plot-reset],#version-badge,#share-open,#share-close,#share-copy,#share-trim,#live-make,#live-copy');
     if (!target) return;
 
     if (target.id === 'share-open') { openShare(); return; }
@@ -3154,6 +3945,32 @@
       buildSharePanel();
       return;
     }
+    if (target.id === 'live-make') {
+      var liveThread = activeThread();
+      if (!liveThread) return;
+      var liveBtn = target;
+      liveBtn.disabled = true;
+      liveBtn.textContent = 'Making it live...';
+      rememberName((document.getElementById('share-name') || {}).value || myName());
+      makeLive(liveThread).then(function (id) {
+        liveBtn.disabled = false;
+        buildLivePanel();
+        buildSharePanel();
+        return id;
+      }).catch(function (err) {
+        liveBtn.disabled = false;
+        liveBtn.textContent = 'Make live';
+        var st = document.getElementById('live-status');
+        if (st) {
+          st.hidden = false;
+          st.className = 'share-status share-too-long';
+          st.textContent = 'Could not make it live: ' + (err && err.message ? err.message : String(err)) +
+            '. The thread is unchanged and still works here.';
+        }
+      });
+      return;
+    }
+    if (target.id === 'live-copy') { copyLiveLink(); return; }
     if (target.hasAttribute('data-latex')) { copyLatex(target); return; }
     if (target.id === 'version-badge') {
       openHelp();
@@ -3226,9 +4043,20 @@
       replyTo = null;
       editingDoc = null;
       render();
+      var picked = activeThread();
+      var hash = picked && picked.live && picked.live.id ? LIVE_TAG + picked.live.id : '';
+      if (String(location.hash || '') !== hash) {
+        try {
+          if (hash) history.replaceState(null, '', hash);
+          else if (liveTokenFromHash()) history.replaceState(null, '', shareBase());
+        } catch (err) { /* file:// */ }
+      }
+      if (picked && picked.live && picked.live.id) liveSubscribe(picked.live.id);
+      else liveUnsubscribe();
       return;
     }
     var act = target.dataset.act;
+    if (act === 'live-copy') { copyLiveLink(); return; }
     if (act === 'palette') {
       togglePalette();
       return;
@@ -3272,7 +4100,13 @@
 
   document.addEventListener('pointerdown', onPlotPointerDown);
   document.addEventListener('pointermove', onPlotPointerMove);
-  document.addEventListener('pointerup', onPlotPointerUp);
+  document.addEventListener('pointerup', function (e) {
+    onPlotPointerUp(e);
+    if (livePendingRender) {
+      livePendingRender = false;
+      render();
+    }
+  });
   document.addEventListener('pointercancel', onPlotPointerUp);
   document.addEventListener('wheel', onPlotWheel, { passive: false });
 
@@ -3304,6 +4138,7 @@
     var next = this.textContent.trim() || 'Untitled thread';
     if (next !== thread.title) {
       thread.title = next;
+      if (thread.live) thread.live.titleAt = Date.now();
       save();
       renderSidebar();
     }
@@ -3346,6 +4181,13 @@
       rememberName(this.value.trim());
       if (shareState.timer) clearTimeout(shareState.timer);
       shareState.timer = setTimeout(buildSharePanel, 300);
+      var lt = activeThread();
+      if (lt && lt.live && lt.live.id) {
+        lt.live.people = lt.live.people || {};
+        lt.live.people[lt.live.me] = this.value.trim() || 'Guest';
+        save();
+        renderLiveBanner();
+      }
     });
   }
 
@@ -3368,9 +4210,24 @@
   renderPalette('greek');
   render();
   // A link is opened once: the copy is kept in the page, and the fragment is
-  // dropped so a reload does not make a second copy of it.
-  if (shareTokenFromHash()) openSharedLink();
-  window.addEventListener('hashchange', function () { openSharedLink(); });
+  // dropped so a reload does not make a second copy of it. A live id is kept in
+  // the address bar instead, because the same id is the thread.
+  function openFromHash() {
+    var liveId = liveTokenFromHash();
+    if (liveId) { openLive(liveId); return; }
+    if (shareTokenFromHash()) openSharedLink();
+  }
+  openFromHash();
+  window.addEventListener('hashchange', openFromHash);
+  window.addEventListener('online', function () {
+    var t = activeThread();
+    if (t && t.live && t.live.id) {
+      liveSubscribe(t.live.id);
+      if (t.live.dirty) liveSchedule(t.live.id, 200);
+    }
+    var pending = liveTokenFromHash();
+    if (pending && !liveThreadById(pending)) openLive(pending);
+  });
   window.Labpad = {
     state: state,
     getState: function () { return state; },
@@ -3437,6 +4294,49 @@
       reset: resetPlot,
       zoom: zoomPlot,
       usesSlider: plotUsesSlider
+    },
+    live: {
+      make: function (thread, opts) { return makeLive(thread || activeThread(), opts); },
+      open: function (id) { return openLive(id); },
+      current: function () {
+        var t = activeThread();
+        if (!t || !t.live || !t.live.id) return null;
+        return {
+          id: t.live.id,
+          thread: t.id,
+          url: liveUrl(t.live.id),
+          state: t.live.state,
+          dirty: !!t.live.dirty,
+          base: t.live.base || '',
+          people: t.live.people || {},
+          me: t.live.me,
+          messages: (t.messages || []).length,
+          error: t.live.error || ''
+        };
+      },
+      find: function (id) {
+        var t = liveThreadById(id);
+        return t ? t.id : null;
+      },
+      byId: function (id) { return liveThreadById(id); },
+      flush: function (id) {
+        var t = liveThreadById(id || (activeThread() && activeThread().live && activeThread().live.id));
+        if (!t) return 'no live thread';
+        if (livePushTimers[t.live.id]) { clearTimeout(livePushTimers[t.live.id]); livePushTimers[t.live.id] = null; }
+        livePush(t.live.id);
+        return 'pushing';
+      },
+      state: function (id) {
+        var t = liveThreadById(id);
+        return t ? t.live.state : 'none';
+      },
+      config: liveConfig,
+      client: clientId,
+      doc: function (id) { var t = liveThreadById(id); return t ? liveDoc(t) : null; },
+      merge: mergeRemote,
+      getRow: function (id) { return liveGetRow(liveConfig(), id); },
+      url: liveUrl,
+      tag: LIVE_TAG
     },
     refresh: function () { refreshLive(activeThread()); },
     valueOf: function (threadId, handle) {

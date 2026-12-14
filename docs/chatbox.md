@@ -358,7 +358,45 @@ The link is consumed when it opens: the fragment is dropped from the address bar
 so a reload does not make a second copy. It is a copy, not a live connection, and
 sending it back is another link.
 
-## 13. What this version does not do
+## 13. A live thread
+
+**Make live**, in the Share panel, publishes the thread as one row on a server
+(Supabase) and gives it a short id:
+
+```
+https://twouponedownquark-alt.github.io/labpad/#t=rudqvxihq2
+```
+
+Open that link anywhere and the thread is there. Both pages subscribe to the same
+row, so a message, a cell, a document edit or a slider position posted on one side
+appears on the other within a second or two, without a reload.
+
+What the thread says about itself, in the banner under its title:
+
+| banner | what it means |
+| --- | --- |
+| `live` + the id | connected: what you post is going out as you post it |
+| `live` + "connecting" | the socket is still opening; your changes are queued |
+| `offline` | the server cannot be reached; everything you add is kept in this browser and sent when it is back, with the reason shown underneath |
+
+Two people writing at the same moment:
+
+- a write only lands if nobody has written since the version it was based on; if
+  someone has, the page reads their version, merges it in and writes the merged
+  thread on top, so both messages survive;
+- new messages and cells carry the writing browser's tag in their id (`m12-7k3a`),
+  so two people adding a message at the same time do not overwrite each other;
+- an edit to the same message from two sides keeps the newer one; nothing else is
+  dropped;
+- a slider drag posts once, when the drag settles.
+
+Your name travels with what you write. Set it in the Share panel before you post,
+or the other side sees `Guest`.
+
+The v6 link still works, including on a live thread: **Share** builds a snapshot
+link of the thread as it stands, and that link opens with no server at all.
+
+## 14. What this version does not do
 
 - A matrix cannot be stored in a cell name (`M = [[1,2],[3,4]]`); write it where
   it is used.
@@ -368,9 +406,13 @@ sending it back is another link.
 - `∇` and `∂` are for writing in a message. The engine has no gradient or
   partial derivative, and says so rather than pretending.
 - Integrals are in one variable, over one interval.
-- No accounts, no server: a thread lives in this browser's local storage, so it
+- No accounts. A live thread is a row anyone with the id can read and write:
+  there are no permissions, no presence and no ownership. The id is the only
+  secret, and nothing deletes a row.
+- A thread that is not live lives in this browser's local storage only, so it
   does not follow you to another device. A shared link carries a copy of a thread
-  to another person; it is not a live thread, and there is no presence.
+  to another person.
+- One live connection at a time: the page follows the live thread you have open.
 - Uncertainties are first order: no Monte Carlo, no asymmetric errors, and no
   correlations between two columns that came from the same measurement.
 - A column of values that each carry an error is summarised unweighted; the

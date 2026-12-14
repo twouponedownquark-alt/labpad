@@ -4,6 +4,26 @@ One entry per release. Each release carries a git tag of the same number, and
 the app shows its own version next to the name in the top left: click it to see
 this list inside the app.
 
+## v7.0 - a thread that is live
+
+- **Make live publishes the thread as one row on a server.** The Share panel
+  writes the thread to a Postgres table, gives it a short id and puts a link like
+  `#t=abc123` in the address bar. Whoever opens that link subscribes to the same
+  row, so a message, a cell or a slider position posted on one side appears on
+  the other within a second or two, with no reload.
+- **Two people writing at once cannot lose a message.** A write is a
+  compare-and-swap on the row's version; when it loses, the page reads the other
+  version, merges it by message id and writes the merged thread on top. New items
+  carry the writing browser's tag in their id, so the tenth message from two
+  people is two messages, not one.
+- **A drag writes once.** Changes are debounced, so dragging a slider for three
+  seconds posts one update, not sixty.
+- **Offline is a state, not a failure.** With the server unreachable the thread
+  says it is offline, keeps every change in this browser, and retries with a
+  backoff and on the browser's `online` event. The rest of the page is unchanged.
+- **The v6 link is still there.** A live thread can still be shared as a snapshot
+  link, and a snapshot link still opens with no server at all.
+
 ## v6.0 - a thread that travels as a link
 
 - **Share packs the whole thread into one URL**: messages, replies, cells,
