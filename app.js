@@ -3331,6 +3331,10 @@
 
   function liveFetch(url, opts) {
     if (typeof fetch !== 'function') return Promise.reject(new Error('this browser cannot reach the server'));
+    // The row is the truth, and the browser is free to reuse an earlier answer
+    // for a GET it has no validators for: a thread that was empty when it was
+    // first read would stay empty. Ask for it fresh every time.
+    opts.cache = 'no-store';
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (ctl) opts.signal = ctl.signal;
     var timer = setTimeout(function () { if (ctl) ctl.abort(); }, LIVE_TIMEOUT);
