@@ -3669,7 +3669,7 @@
 
   /* -------------------------------------------------------------- realtime */
 
-  var liveSock = { id: null, ws: null, ref: 0, beat: null, timer: null, fails: 0 };
+  var liveSock = { id: null, ws: null, ref: 0, beat: null, timer: null, fails: 0, lastMsg: 0, joined: false };
 
   function liveUnsubscribe() {
     if (liveSock.beat) { clearInterval(liveSock.beat); liveSock.beat = null; }
@@ -3717,12 +3717,18 @@
     };
     ws.onmessage = function (ev) {
       if (liveSock.ws !== ws) return;
+      liveSock.lastMsg = Date.now();
       var msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
       if (msg.event === 'phx_reply' && msg.payload) {
         if (msg.payload.status === 'ok') {
           liveSock.fails = 0;
+          liveSock.joined = true;
           liveState(id, 'live');
+          // The socket can be away for a while: a phone in a pocket, a laptop
+          // lid, a tunnel. Whatever was posted in that time is fetched now, so
+          // coming back never means coming back to a stale thread.
+          liveCatchUp(id);
         } else {
           liveState(id, 'offline', 'the server refused the subscription: ' +
             String((msg.payload.response && msg.payload.response.reason) || msg.payload.status));
@@ -3734,6 +3740,7 @@
     ws.onclose = function () {
       if (liveSock.ws !== ws) return;
       liveSock.ws = null;
+      liveSock.joined = false;
       if (liveSock.beat) { clearInterval(liveSock.beat); liveSock.beat = null; }
       liveReconnect(id);
     };
@@ -3760,6 +3767,63 @@
     renderLiveBanner();
     var panel = document.getElementById('share-overlay');
     if (panel && !panel.hidden) buildLivePanel();
+  }
+
+  // Read the row once and merge it in. This is what makes a resumed page
+  // correct: the socket is the fast path, this is the one that cannot be missed.
+  var liveCatching = {};
+
+  function liveCatchUp(id, quiet) {
+    var thread = liveThreadById(id);
+    var cfg = liveConfig();
+    if (!thread || !thread.live || !cfg) return Promise.resolve(false);
+    if (liveCatching[id]) return liveCatching[id];
+    liveCatching[id] = liveGetRow(cfg, id).then(function (rec) {
+      delete liveCatching[id];
+      if (!rec) return false;
+      if (rec.updated_at && rec.updated_at === thread.live.base) {
+        if (!quiet) liveState(id, 'live');
+        return false;
+      }
+      var changed = mergeRemote(thread, rec);
+      liveState(id, 'live');
+      return changed;
+    }, function (err) {
+      delete liveCatching[id];
+      liveFailed(thread, err);
+      return false;
+    });
+    return liveCatching[id];
+  }
+
+  // Back from a background tab, a locked phone, a sleeping laptop or a lost
+  // network: read the row and make sure the socket is alive again.
+  function liveResume() {
+    var t = activeThread();
+    if (!t || !t.live || !t.live.id) return;
+    var id = t.live.id;
+    liveCatchUp(id);
+    var ws = liveSock.ws;
+    if (liveSock.id !== id || !ws || ws.readyState !== 1 || !liveSock.joined) {
+      liveSock.fails = 0;
+      if (liveSock.timer) { clearTimeout(liveSock.timer); liveSock.timer = null; }
+      liveSock.id = id;
+      liveConnect(id);
+    }
+    if (t.live.dirty) liveSchedule(id, 200);
+  }
+
+  // A tab that is open but silent for half a minute is either quiet or dead,
+  // and the two look the same from here. One small read settles it.
+  function liveWatch() {
+    var t = activeThread();
+    if (!t || !t.live || !t.live.id) return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    var id = t.live.id;
+    var ws = liveSock.ws;
+    var dead = liveSock.id !== id || !ws || ws.readyState !== 1 || !liveSock.joined;
+    if (dead) { liveResume(); return; }
+    if (Date.now() - (liveSock.lastMsg || 0) > 30000) liveCatchUp(id, true);
   }
 
   function liveChange(id, payload) {
@@ -4228,6 +4292,12 @@
   }
   openFromHash();
   window.addEventListener('hashchange', openFromHash);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') liveResume();
+  });
+  window.addEventListener('pageshow', function () { liveResume(); });
+  window.addEventListener('focus', function () { liveResume(); });
+  setInterval(liveWatch, 20000);
   window.addEventListener('online', function () {
     var t = activeThread();
     if (t && t.live && t.live.id) {
