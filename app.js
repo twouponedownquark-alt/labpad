@@ -3758,6 +3758,8 @@
     if (detail) thread.live.error = detail;
     if (stateName === 'live') thread.live.error = '';
     renderLiveBanner();
+    var panel = document.getElementById('share-overlay');
+    if (panel && !panel.hidden) buildLivePanel();
   }
 
   function liveChange(id, payload) {

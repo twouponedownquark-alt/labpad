@@ -2008,6 +2008,10 @@ class CDP {
         }
         const linkBox = document.getElementById('live-link');
         const status = document.getElementById('live-status');
+        for (let i = 0; i < 50; i++) {
+          if (/Live\./.test((status || {}).textContent || '')) break;
+          await new Promise(z => setTimeout(z, 100));
+        }
         const out = {
           title: title,
           cur: cur,
