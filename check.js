@@ -1987,7 +1987,7 @@ class CDP {
       const RUN = 'r' + Date.now().toString(36).slice(-5);
 
       await cdp.send('Page.navigate', { url: PAGE });
-      await sleep(2200);
+      await sleep(1800);
       const made = await cdp.evaluate(`
         localStorage.setItem('labpad.name', 'Jay');
         document.querySelectorAll('#thread-list button')[11].click();
@@ -2033,7 +2033,7 @@ class CDP {
 
       // The other person opens the live link in their own browser.
       await cdpB.send('Page.navigate', { url: liveUrl });
-      await sleep(2600);
+      await sleep(2000);
       const openB = await cdpB.evaluate(`
         localStorage.setItem('labpad.name', 'Sam');
         let cur = null;
@@ -2152,7 +2152,7 @@ class CDP {
           input.dispatchEvent(new Event('input', { bubbles: true }));
           await new Promise(z => setTimeout(z, 40));
         }
-        await new Promise(z => setTimeout(z, 3000));
+        await new Promise(z => setTimeout(z, 2200));
         return { found: true, value: input.value, saved: Labpad.live.current() };
       `);
       check('dragging a slider writes to the server once, not twenty times',
