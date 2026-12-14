@@ -3299,7 +3299,7 @@
     var people = {};
     var src = L.people || {};
     Object.keys(src).forEach(function (k) { people[k] = src[k]; });
-    if (L.me) people[L.me] = myName() || src[L.me] || 'Guest';
+    if (L.me && (myName() || src[L.me])) people[L.me] = myName() || src[L.me];
     return {
       v: 1,
       title: clean.title,
@@ -3311,10 +3311,36 @@
     };
   }
 
+  // A name identifies a person in a thread. When this browser has a name the
+  // thread already knows, it takes that person's tag: a reload, a new tab or a
+  // second device with the same name is the same person, not a new "Guest".
+  function adoptPerson(thread) {
+    var L = thread && thread.live;
+    if (!L) return;
+    var name = String(myName() || '').trim();
+    if (!name) return;
+    var lower = name.toLowerCase();
+    if (L.people[L.me] && String(L.people[L.me]).trim().toLowerCase() === lower) return;
+    var found = null;
+    Object.keys(L.people).forEach(function (k) {
+      if (!found && String(L.people[k]).trim().toLowerCase() === lower) found = k;
+    });
+    if (!found) { L.people[L.me] = name; return; }
+    if (found === L.me) return;
+    var old = L.me;
+    L.me = found;
+    flatten(thread).forEach(function (it) {
+      if (it.author === 'p:' + old) it.author = 'p:' + found;
+    });
+    if (L.dirty) liveSchedule(L.id, 100);
+  }
+
   // Everything a live thread needs before it can be published: a time stamp on
   // every message, and its author named by browser rather than "you", so the
   // other side sees a name instead of claiming the words.
   function livePrepare(thread) {
+    thread.live.people = thread.live.people || {};
+    adoptPerson(thread);
     var cid = thread.live.me;
     var base = thread.live.epoch || Date.now();
     thread.live.epoch = base;
@@ -3323,8 +3349,7 @@
       if (it.author === 'you') it.author = 'p:' + cid;
       if (typeof it.t !== 'number') it.t = base + (i++);
     });
-    thread.live.people = thread.live.people || {};
-    thread.live.people[cid] = myName() || 'Guest';
+    if (myName()) thread.live.people[cid] = myName();
   }
 
   /* ------------------------------------------------------------- transport */
@@ -3805,6 +3830,7 @@
   function liveResume() {
     var t = activeThread();
     if (!t || !t.live || !t.live.id) return;
+    adoptPerson(t);
     var id = t.live.id;
     liveCatchUp(id);
     var ws = liveSock.ws;
@@ -3897,6 +3923,7 @@
     replyTo = null;
     editingDoc = null;
     view = 'thread';
+    adoptPerson(thread);
     save({ remote: true });
     return thread;
   }
@@ -4261,9 +4288,11 @@
       var lt = activeThread();
       if (lt && lt.live && lt.live.id) {
         lt.live.people = lt.live.people || {};
-        lt.live.people[lt.live.me] = this.value.trim() || 'Guest';
+        adoptPerson(lt);
+        if (this.value.trim()) lt.live.people[lt.live.me] = this.value.trim();
         save();
         renderLiveBanner();
+        buildLivePanel();
       }
     });
   }
