@@ -21,6 +21,11 @@ this list inside the app.
 - **Offline is a state, not a failure.** With the server unreachable the thread
   says it is offline, keeps every change in this browser, and retries with a
   backoff and on the browser's `online` event. The rest of the page is unchanged.
+- **A line of numbers is a column.** `1,2,3,4,5` used to post as prose, because
+  a data block wanted three lines of one value each. One line whose items all
+  parse as numbers is now a one-column block with its mean, spread and median,
+  and the caption says it read the line as a column rather than a row. Several
+  lines of two values keep their meaning: two columns, with a line through them.
 - **The v6 link is still there.** A live thread can still be shared as a snapshot
   link, and a snapshot link still opens with no server at all.
 
