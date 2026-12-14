@@ -140,6 +140,37 @@ is computed from the same samples through the same geometry the drawing used, so
 the number under the pointer is the number on the curve, not a re-evaluation that
 could disagree with it.
 
+## A link is a copy, and says so
+
+The obvious way to let two people share a thread is a backend. The obvious
+backend is a database, accounts, and a live connection, which is three things
+that have to keep running for a number to stay in the right place. Before paying
+for that, there is a smaller question worth answering: is a conversation in this
+thing useful at all?
+
+So a thread travels as a link. The whole thread is compressed into the URL
+fragment. Nothing is uploaded, there is no account, and the file served by Pages
+is still the whole program. The cost is that a link is a copy: each side holds
+its own, and the exchange happens when the next link arrives. That is a real
+limitation, and the app says it in the banner rather than implying a connection
+that is not there.
+
+Two rules keep the copy honest:
+
+- **Nothing derived goes in the link.** Results, pinned values and chart samples
+  are recomputed on the other side from the expressions and the slider positions.
+  Carrying them would make a link heavier and let a number arrive that no longer
+  follows from what it came from.
+- **Whose words are whose is preserved.** The sender's messages were "You" in
+  their copy; here they carry the sender's name. Opening your own link back keeps
+  them as yours.
+
+Length is the one place a link can fail silently, because the failure happens
+outside the app: a chat app truncates the URL and the recipient gets a fragment
+that looks like a link. So the length is measured and reported before the link is
+offered, and past the point where it can survive, no link is offered at all.
+Dropping the documents is the cut that loses nothing that was said.
+
 ## What was left out on purpose
 
 - Storing a matrix in a cell name. The name environment holds scalars with units;

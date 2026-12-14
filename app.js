@@ -1,21 +1,31 @@
 /* app.js - Labpad: threaded messages, LaTeX, unit-aware cells, cell references,
- * per-thread documents, results shared between threads, and a message box that
- * evaluates, plots and converts on its own.
+ * per-thread documents, results shared between threads, sliders, and a message
+ * box that evaluates, plots and converts on its own. A thread can also travel
+ * as a link: the whole thread is packed into the URL, so two people can pass a
+ * conversation back and forth without a server.
  * Static single page: state lives in memory and in localStorage. No backend.
  */
 (function () {
   'use strict';
 
-  var STORE = 'labpad.v5';
-  var STORE_OLD = ['labpad.v4', 'labpad.v3'];
+  var STORE = 'labpad.v6';
+  var STORE_OLD = ['labpad.v5', 'labpad.v4', 'labpad.v3'];
 
   // The version this page reports. CHANGELOG.md carries one line per release and
   // each release is tagged in git; the three move together.
-  var VERSION = '5.0';
+  var VERSION = '6.0';
 
   // One entry per release, newest first. CHANGELOG.md says the same thing in the
   // repository, and each release carries a git tag of the same number.
   var CHANGELOG = [
+    {
+      v: '6.0',
+      lines: [
+        'Share packs the whole thread into one link: messages, cells, documents and slider positions. No server, no account, nothing uploaded.',
+        'Opening a shared link gives you your own copy, marked as shared, that you can reply in and share back.',
+        'A thread too big to travel as a link says so, says what is in it and what to drop, instead of handing back a link that arrives cut off.'
+      ]
+    },
     {
       v: '5.0',
       lines: [
@@ -61,6 +71,19 @@
     arjun: { name: 'Arjun Nair', role: 'postdoc', hue: 340 },
     you: { name: 'You', role: '', hue: 152 }
   };
+
+  // A shared thread arrives with the sender's messages marked "you" in their
+  // copy. On the way in they become "guest" and carry the sender's name, so
+  // nobody's words are shown under someone else's name.
+  var GUEST_HUE = 268;
+
+  function authorOf(thread, id) {
+    if (id === 'guest') {
+      var from = thread && thread.share && thread.share.from;
+      return { name: from || 'Guest', role: 'shared with you', hue: GUEST_HUE };
+    }
+    return AUTHORS[id] || { name: String(id), role: '', hue: 200 };
+  }
 
   /* ------------------------------------------------------------------ seed */
 
@@ -947,13 +970,13 @@
     return name.split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase();
   }
 
-  function avatar(authorId) {
-    var a = AUTHORS[authorId] || { name: authorId, hue: 200 };
+  function avatar(authorId, thread) {
+    var a = authorOf(thread, authorId);
     return '<div class="avatar" style="--hue:' + a.hue + '">' + esc(initials(a.name)) + '</div>';
   }
 
-  function head(authorId, at) {
-    var a = AUTHORS[authorId] || { name: authorId, role: '' };
+  function head(authorId, at, thread) {
+    var a = authorOf(thread, authorId);
     return '<div class="msg-head"><span class="who">' + esc(a.name) + '</span>' +
       (a.role ? '<span class="role">' + esc(a.role) + '</span>' : '') +
       '<span class="time">' + esc(at) + '</span></div>';
@@ -1112,9 +1135,9 @@
   function messageHtml(msg, isReply, thread) {
     var cls = 'msg' + (msg.cell && !msg.text ? ' msg-cell' : '');
     var out = '<article class="' + cls + '" data-msg="' + esc(msg.id) + '">';
-    out += avatar(msg.author);
+    out += avatar(msg.author, thread);
     out += '<div class="msg-body">';
-    out += head(msg.author, msg.at);
+    out += head(msg.author, msg.at, thread);
     if (msg.pin) out += pinHtml(msg.pin, thread);
     if (msg.text) out += '<div class="msg-text">' + renderText(msg.text, thread, false) + '</div>';
     if (msg.parts) msg.parts.forEach(function (part) { out += partHtml(part, thread); });
@@ -1146,7 +1169,7 @@
       var docs = (t.docs || []).length;
       html += '<li><button type="button" data-thread="' + esc(t.id) + '"' +
         (t.id === activeId ? ' class="active"' : '') + '>' +
-        '<span class="t-title">' + esc(t.title) + '</span>' +
+        '<span class="t-title">' + esc(t.title) + (t.share ? ' <span class="t-share">link</span>' : '') + '</span>' +
         '<span class="t-meta">' + msgs + ' message' + (msgs === 1 ? '' : 's') + ' · ' + cells + ' cell' + (cells === 1 ? '' : 's') +
         (docs ? ' · ' + docs + ' doc' + (docs === 1 ? '' : 's') : '') + '</span>' +
         '</button></li>';
@@ -1210,6 +1233,7 @@
     if (!thread) return;
     computeThread(thread);
     document.getElementById('thread-title').textContent = thread.title;
+    renderShareBanner(thread);
 
     var cells = 0;
     flatten(thread).forEach(function (it) { if (it.cell) cells++; });
@@ -2615,6 +2639,19 @@
       ]
     },
     {
+      title: 'Sharing a thread',
+      rows: [
+        ['Share (in the thread header)', 'Packs the whole thread into one link and puts it on the clipboard. Nothing is uploaded: the thread is inside the URL.'],
+        ['What travels', 'Messages, replies, cells, documents, and where each slider is set. Charts are redrawn on the other side from their expression, so they cost almost nothing.'],
+        ['Opening a shared link', 'It arrives as its own thread, tagged link, with a banner saying who sent it. Your own threads are untouched.'],
+        ['Replying and sending it back', 'Reply or add cells in the shared copy, then Share again: the new link carries your messages too. Your name goes in the link so the other person sees who wrote what.'],
+        ['Too big for a link', 'The panel says how long the link would be and what is in the thread. Past about 12,000 characters a chat app cuts it, so it offers to share without the documents, or tells you which messages to drop.'],
+        ['A link that arrives broken', 'The page says the link was cut off rather than opening a half thread. Send it by email or as a file instead of through a chat app.'],
+        ['On a phone', 'Copy link uses the clipboard if the browser allows it, and otherwise selects the whole link so you can press and hold and copy it. The link opens at phone width like any other.'],
+        ['What a link is not', 'It is not live. Each side holds its own copy, and the exchange happens when the next link arrives. Two people in one thread at the same time is the backend, and that comes later.']
+      ]
+    },
+    {
       title: 'When something is wrong',
       rows: [
         ['cannot add J and a plain number', 'The dimensions disagree. This box refuses rather than handing back a number.'],
@@ -2659,12 +2696,464 @@
     if (overlay) overlay.hidden = true;
   }
 
+  /* ---------------------------------------------------------------- share */
+  // A thread travels as a link. The whole thread is packed into the URL
+  // fragment: compressed, base64url, no server and nothing uploaded. Whoever
+  // opens the link gets their own copy, marked as shared, which they can reply
+  // in and share back. Length is the one real limit, so it is measured and
+  // reported rather than guessed at.
+
+  var SHARE_TAG = '#s=';
+  var SHARE_FORMAT = 1;
+  var SHARE_COMFY = 2000;    // fits inside a chat message without being cut
+  var SHARE_MAX = 12000;     // past this, chat apps and browsers start cutting
+  var SHARE_CODECS = [['d', 'deflate-raw'], ['g', 'gzip']];
+  var NAME_KEY = 'labpad.name';
+
+  function myName() {
+    try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function rememberName(n) {
+    try { localStorage.setItem(NAME_KEY, String(n || '')); } catch (e) { /* private mode */ }
+  }
+
+  function shareBase() {
+    return String(location.href).split('#')[0];
+  }
+
+  function b64url(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function unb64url(text) {
+    var s = String(text).replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // deflate-raw is the small one; gzip is the older fallback; plain text is the
+  // last resort, so a browser without compression still shares, just longer.
+  function packText(text) {
+    var bytes = new TextEncoder().encode(text);
+    var i = 0;
+    function attempt() {
+      if (i >= SHARE_CODECS.length || typeof CompressionStream !== 'function') {
+        return Promise.resolve({ codec: 'r', bytes: bytes });
+      }
+      var pair = SHARE_CODECS[i++];
+      try {
+        var stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream(pair[1]));
+        return new Response(stream).arrayBuffer().then(function (buf) {
+          return { codec: pair[0], bytes: new Uint8Array(buf) };
+        }).catch(attempt);
+      } catch (e) {
+        return attempt();
+      }
+    }
+    return attempt();
+  }
+
+  function unpackText(codec, bytes) {
+    if (codec === 'r') return Promise.resolve(new TextDecoder().decode(bytes));
+    var format = null;
+    SHARE_CODECS.forEach(function (p) { if (p[0] === codec) format = p[1]; });
+    if (!format || typeof DecompressionStream !== 'function') {
+      return Promise.reject(new Error('this browser cannot unpack a compressed link'));
+    }
+    try {
+      var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+      return new Response(stream).arrayBuffer().then(function (buf) {
+        return new TextDecoder().decode(new Uint8Array(buf));
+      }).catch(function () {
+        throw new Error('the link is not readable, so it was probably cut off on the way');
+      });
+    } catch (e) {
+      return Promise.reject(new Error('the link is not readable, so it was probably cut off on the way'));
+    }
+  }
+
+  // What goes into a link: the thread without anything derived. Results, chart
+  // samples and pinned values are recomputed on the other side, so a chart does
+  // not cost a kilobyte of coordinates inside the URL.
+  function shareClean(thread) {
+    var copy = JSON.parse(JSON.stringify({
+      id: thread.id,
+      title: thread.title,
+      messages: thread.messages || [],
+      docs: thread.docs || []
+    }));
+    (function strip(node) {
+      if (Array.isArray(node)) { node.forEach(strip); return; }
+      if (!node || typeof node !== 'object') return;
+      Object.keys(node).forEach(function (k) {
+        if (k.charAt(0) === '_') { delete node[k]; return; }
+        strip(node[k]);
+      });
+      if (node.samples) {
+        delete node.samples; delete node.resolved; delete node.unit;
+        delete node.factor; delete node.yMin; delete node.yMax; delete node.finite;
+      }
+    })(copy);
+    return copy;
+  }
+
+  function shareBody(thread, from) {
+    return {
+      k: 'labpad-thread',
+      v: SHARE_FORMAT,
+      from: String(from || myName() || 'a colleague').trim(),
+      at: new Date().toISOString(),
+      thread: shareClean(thread)
+    };
+  }
+
+  function encodeShare(thread, from) {
+    var json = JSON.stringify(shareBody(thread, from));
+    return packText(json).then(function (p) {
+      return SHARE_FORMAT + p.codec + b64url(p.bytes);
+    });
+  }
+
+  function decodeShare(token) {
+    var text = String(token || '');
+    if (text.length < 3) return Promise.reject(new Error('the link is empty'));
+    if (text.charAt(0) !== String(SHARE_FORMAT)) {
+      return Promise.reject(new Error('the link was made by a different version of Labpad'));
+    }
+    var bytes;
+    try { bytes = unb64url(text.slice(2)); }
+    catch (e) { return Promise.reject(new Error('the link is not readable, so it was probably cut off on the way')); }
+    return unpackText(text.charAt(1), bytes).then(function (json) {
+      var body;
+      try { json = json; body = JSON.parse(json); }
+      catch (e) { throw new Error('the link was cut off on the way, so its contents are incomplete'); }
+      if (!body || body.k !== 'labpad-thread' || !body.thread) {
+        throw new Error('this link does not hold a thread');
+      }
+      return body;
+    });
+  }
+
+  function shareLevel(len) {
+    if (len <= SHARE_COMFY) return 'ok';
+    if (len <= SHARE_MAX) return 'long';
+    return 'too-long';
+  }
+
+  function sizeOf(v) { return JSON.stringify(v).length; }
+
+  // Where the characters go, so a thread that is too big says what to drop
+  // instead of handing back a link that arrives truncated.
+  function shareBreakdown(thread) {
+    var clean = shareClean(thread);
+    var items = [];
+    (function walk(list) {
+      (list || []).forEach(function (m) {
+        var kind = 'a message';
+        if (m.cell) kind = 'a cell';
+        else if (m.parts && m.parts.some(function (p) { return p.type === 'data'; })) kind = 'a pasted column';
+        else if (m.plot || (m.parts && m.parts.some(function (p) { return p.type === 'plot'; }))) kind = 'a chart';
+        items.push({
+          at: m.at || '',
+          who: authorOf(thread, m.author).name,
+          chars: sizeOf(m),
+          kind: kind
+        });
+        if (m.replies) walk(m.replies);
+      });
+    })(clean.messages);
+    items.sort(function (a, b) { return b.chars - a.chars; });
+    return {
+      messages: sizeOf(clean.messages),
+      docs: sizeOf(clean.docs),
+      count: items.length,
+      docsCount: clean.docs.length,
+      biggest: items.slice(0, 3)
+    };
+  }
+
+  function shareCount(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  function shareStatusText(info) {
+    var b = info.breakdown;
+    var out;
+    if (info.level === 'ok') {
+      out = shareCount(info.length) + ' characters. Short enough to paste into a chat message.';
+    } else if (info.level === 'long') {
+      out = shareCount(info.length) + ' characters. It opens in a browser, but a chat app may wrap or cut it. ' +
+        'If it arrives broken, send it by email or as a file instead.';
+    } else {
+      out = 'Too big to travel as a link: ' + shareCount(info.length) + ' characters, and past about ' +
+        shareCount(SHARE_MAX) + ' a chat app or a browser cuts it off, so it would arrive broken. ' +
+        'This thread holds ' + b.count + ' messages and replies (' + shareCount(b.messages) + ' characters)' +
+        (b.docsCount ? ' and ' + b.docsCount + ' document' + (b.docsCount === 1 ? '' : 's') +
+          ' (' + shareCount(b.docs) + ' characters)' : '') + '.';
+      if (b.biggest.length) {
+        out += ' The biggest items are ' + b.biggest.map(function (it) {
+          return (it.at ? it.at + ' ' : '') + it.who + ', ' + shareCount(it.chars) + ' characters (' + it.kind + ')';
+        }).join('; ') + '.';
+      }
+      out += b.docsCount
+        ? ' Dropping the documents is the safe cut: share without them, or remove the largest messages above and share again.'
+        : ' Remove the largest messages above, or start a fresh thread with only what the other person needs.';
+    }
+    if (info.nameless && info.level !== 'too-long') {
+      out += ' Add your name above so the other person sees who wrote what.';
+    }
+    return out;
+  }
+
+  var shareState = { thread: null, info: null, dropDocs: false, timer: null };
+
+  function openShare() {
+    var thread = activeThread();
+    var overlay = document.getElementById('share-overlay');
+    if (!thread || !overlay) return;
+    shareState.thread = thread;
+    shareState.dropDocs = false;
+    shareState.info = null;
+    var nameInput = document.getElementById('share-name');
+    if (nameInput) nameInput.value = myName();
+    overlay.hidden = false;
+    buildSharePanel();
+    if (nameInput) nameInput.focus();
+  }
+
+  function closeShare() {
+    var overlay = document.getElementById('share-overlay');
+    if (overlay) overlay.hidden = true;
+    if (shareState.timer) { clearTimeout(shareState.timer); shareState.timer = null; }
+  }
+
+  function shareNote(msg) {
+    var status = document.getElementById('share-status');
+    if (!status || !shareState.info) return;
+    status.textContent = shareStatusText(shareState.info) + ' ' + msg;
+  }
+
+  function buildSharePanel() {
+    var thread = shareState.thread;
+    if (!thread) return;
+    var status = document.getElementById('share-status');
+    var link = document.getElementById('share-link');
+    var copy = document.getElementById('share-copy');
+    var trim = document.getElementById('share-trim');
+    var nameInput = document.getElementById('share-name');
+    var from = (nameInput && nameInput.value) || myName();
+    var payloadThread = shareState.dropDocs
+      ? { id: thread.id, title: thread.title, messages: thread.messages || [], docs: [] }
+      : thread;
+    if (status) { status.className = 'share-status'; status.textContent = 'Packing the thread into a link...'; }
+    if (link) link.value = '';
+    if (copy) copy.hidden = true;
+    if (trim) trim.hidden = true;
+    encodeShare(payloadThread, from).then(function (token) {
+      if (shareState.thread !== thread) return;
+      var url = shareBase() + SHARE_TAG + token;
+      var info = {
+        url: url,
+        token: token,
+        length: url.length,
+        level: shareLevel(url.length),
+        nameless: !String(from || '').trim(),
+        breakdown: shareBreakdown(thread)
+      };
+      shareState.info = info;
+      if (status) {
+        status.textContent = shareStatusText(info);
+        status.className = 'share-status share-' + info.level;
+      }
+      if (link) link.value = info.level === 'too-long' ? '' : url;
+      if (copy) copy.hidden = info.level === 'too-long';
+      if (trim) trim.hidden = !(info.level === 'too-long' && !shareState.dropDocs && (thread.docs || []).length > 0);
+    }).catch(function (err) {
+      if (status) {
+        status.className = 'share-status share-too-long';
+        status.textContent = 'The link could not be built: ' + (err && err.message ? err.message : String(err));
+      }
+    });
+  }
+
+  // On a phone the clipboard API is the one that can refuse, so there is a
+  // second path: select the whole link in the box and let the person copy it
+  // from the menu they already know.
+  function copyShareLink() {
+    var link = document.getElementById('share-link');
+    if (!link || !link.value) return Promise.resolve('none');
+    var text = link.value;
+    function selectIt() {
+      try {
+        link.focus();
+        link.select();
+        link.setSelectionRange(0, text.length);
+      } catch (e) { /* some browsers refuse a range on a readonly box */ }
+    }
+    function fallback() {
+      selectIt();
+      var ok = false;
+      try { ok = !!(document.execCommand && document.execCommand('copy')); } catch (e) { ok = false; }
+      shareNote(ok ? 'Link copied.' : 'The link is selected: press and hold it and choose Copy.');
+      return ok ? 'copied' : 'selected';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () {
+        shareNote('Link copied.');
+        return 'copied';
+      }).catch(fallback);
+    }
+    return Promise.resolve(fallback());
+  }
+
+  function nextShareThreadId() {
+    var max = 0;
+    state.threads.forEach(function (t) {
+      var m = /^sh(\d+)$/.exec(t.id);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return 'sh' + (max + 1);
+  }
+
+  // A cell that pointed at its own thread follows it to its new id.
+  function renameRefs(node, fromId, toId) {
+    var re = new RegExp('@' + String(fromId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.', 'g');
+    (function walk(v) {
+      if (!v || typeof v !== 'object') return;
+      Object.keys(v).forEach(function (k) {
+        var child = v[k];
+        if (k === 'threadId' && child === fromId) { v[k] = toId; return; }
+        if (typeof child === 'string') v[k] = child.replace(re, '@' + toId + '.');
+        else walk(child);
+      });
+    })(node);
+  }
+
+  function importShared(body) {
+    var src = body.thread || {};
+    var id = nextShareThreadId();
+    var from = String(body.from || '').trim() || 'a colleague';
+    var thread = {
+      id: id,
+      title: String(src.title || 'Shared thread'),
+      messages: src.messages || [],
+      docs: src.docs || [],
+      share: { from: from, at: body.at || '' }
+    };
+    if (src.id && src.id !== id) renameRefs(thread, src.id, id);
+    // The sender's own messages were "you" in their copy. Here they belong to
+    // the person who shared, unless that is the same name as yours.
+    var mine = myName().trim().toLowerCase();
+    var theirs = from.toLowerCase();
+    var same = !!(mine && mine === theirs);
+    flatten(thread).forEach(function (it) {
+      if (it.author === 'you') it.author = same ? 'you' : 'guest';
+    });
+    state.threads.push(thread);
+    // A reference into a thread that was not shared cannot resolve. Name it in
+    // the banner rather than leaving a silent error in a cell.
+    var missing = [];
+    var texts = [];
+    flatten(thread).forEach(function (it) {
+      if (it.cell) texts.push(it.cell);
+      if (it.text) texts.push(it.text);
+    });
+    (thread.docs || []).forEach(function (d) { if (d.body) texts.push(d.body); });
+    texts.forEach(function (s) {
+      String(s).replace(REF_RE, function (whole, a, b) {
+        if (b) {
+          var spec = '@' + a + '.' + b;
+          if (!threadById(a) && missing.indexOf(spec) < 0) missing.push(spec);
+        }
+        return whole;
+      });
+    });
+    thread.share.missing = missing;
+    activeId = id;
+    replyTo = null;
+    editingDoc = null;
+    view = 'thread';
+    save();
+    return thread;
+  }
+
+  function renderShareBanner(thread) {
+    var el = document.getElementById('share-banner');
+    if (!el) return;
+    var sh = thread && thread.share;
+    el.className = 'share-banner';
+    if (!sh) { el.hidden = true; el.innerHTML = ''; return; }
+    var when = '';
+    if (sh.at) {
+      var d = new Date(sh.at);
+      if (!isNaN(d.getTime())) {
+        when = ' on ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) +
+          ' at ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      }
+    }
+    var html = '<span class="share-tag">shared</span>A copy of a thread from <b>' + esc(sh.from) + '</b>' +
+      esc(when) + '. Your own threads are untouched. Reply below, then Share to send a new link back.';
+    if (sh.missing && sh.missing.length) {
+      html += '<span class="share-missing">It points at ' + esc(sh.missing.slice(0, 3).join(', ')) +
+        (sh.missing.length > 3 ? ' and ' + (sh.missing.length - 3) + ' more' : '') +
+        ', which live in threads that were not in the link.</span>';
+    }
+    el.innerHTML = html;
+    el.hidden = false;
+  }
+
+  function showShareError(err) {
+    var el = document.getElementById('share-banner');
+    if (!el) return;
+    el.className = 'share-banner share-banner-error';
+    el.innerHTML = '<span class="share-tag">link</span>This link could not be opened: ' +
+      esc(err && err.message ? err.message : String(err)) +
+      '. Ask for it again, or paste the whole link into the browser address bar instead of opening it from the chat.';
+    el.hidden = false;
+  }
+
+  function shareTokenFromHash() {
+    var m = /(?:^#|&)s=([A-Za-z0-9_-]+)/.exec(String(location.hash || ''));
+    return m ? m[1] : null;
+  }
+
+  function openSharedLink() {
+    var token = shareTokenFromHash();
+    if (!token) return Promise.resolve(null);
+    return decodeShare(token).then(function (body) {
+      var thread = importShared(body);
+      try { history.replaceState(null, '', shareBase()); } catch (e) { location.hash = ''; }
+      render();
+      return thread;
+    }).catch(function (err) {
+      showShareError(err);
+      try { history.replaceState(null, '', shareBase()); } catch (e) { /* ignore */ }
+      return null;
+    });
+  }
+
   /* ----------------------------------------------------------------- wiring */
 
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex],[data-plot-zoom],[data-plot-reset],#version-badge');
+    var target = e.target.closest('[data-thread],[data-act],#new-thread,#reset,#reply-cancel,#msg-send,#cell-add,#tab-thread,#tab-docs,#new-doc,#help-open,#help-close,#palette-close,.ptab,[data-insert],[data-latex],[data-plot-zoom],[data-plot-reset],#version-badge,#share-open,#share-close,#share-copy,#share-trim');
     if (!target) return;
 
+    if (target.id === 'share-open') { openShare(); return; }
+    if (target.id === 'share-close') { closeShare(); return; }
+    if (target.id === 'share-copy') { copyShareLink(); return; }
+    if (target.id === 'share-trim') {
+      shareState.dropDocs = true;
+      buildSharePanel();
+      return;
+    }
     if (target.hasAttribute('data-latex')) { copyLatex(target); return; }
     if (target.id === 'version-badge') {
       openHelp();
@@ -2844,10 +3333,28 @@
     });
   }
 
+  var shareOverlay = document.getElementById('share-overlay');
+  if (shareOverlay) {
+    shareOverlay.addEventListener('click', function (e) {
+      if (e.target === shareOverlay) closeShare();
+    });
+  }
+
+  var shareNameInput = document.getElementById('share-name');
+  if (shareNameInput) {
+    shareNameInput.addEventListener('input', function () {
+      rememberName(this.value.trim());
+      if (shareState.timer) clearTimeout(shareState.timer);
+      shareState.timer = setTimeout(buildSharePanel, 300);
+    });
+  }
+
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     var ov = document.getElementById('help-overlay');
     if (ov && !ov.hidden) { closeHelp(); return; }
+    var sv = document.getElementById('share-overlay');
+    if (sv && !sv.hidden) { closeShare(); return; }
     var pb = document.getElementById('palette');
     if (pb && !pb.hidden) togglePalette(false);
   });
@@ -2860,6 +3367,10 @@
 
   renderPalette('greek');
   render();
+  // A link is opened once: the copy is kept in the page, and the fragment is
+  // dropped so a reload does not make a second copy of it.
+  if (shareTokenFromHash()) openSharedLink();
+  window.addEventListener('hashchange', function () { openSharedLink(); });
   window.Labpad = {
     state: state,
     getState: function () { return state; },
@@ -2896,6 +3407,29 @@
       parse: sliderSpec,
       of: sliderOf,
       set: function (id, v) { return setSlider(id, v); }
+    },
+    share: {
+      encode: encodeShare,
+      decode: decodeShare,
+      build: function (thread, from) {
+        var t = thread || activeThread();
+        var who = from == null ? myName() : from;
+        return encodeShare(t, who).then(function (token) {
+          var url = shareBase() + SHARE_TAG + token;
+          return {
+            url: url,
+            token: token,
+            length: url.length,
+            level: shareLevel(url.length),
+            nameless: !String(who || '').trim(),
+            breakdown: shareBreakdown(t)
+          };
+        });
+      },
+      importToken: function (token) { return decodeShare(token).then(importShared); },
+      clean: shareClean,
+      name: myName,
+      limits: { comfy: SHARE_COMFY, max: SHARE_MAX, tag: SHARE_TAG }
     },
     plot: {
       view: plotView,

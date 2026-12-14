@@ -450,3 +450,34 @@ button.primary:hover { background: #2a54b8; }
 @media (max-width: 860px) {
   .latex-btn { font-size: 11px; padding: 2px 8px; }
 }
+
+/* sharing a thread as a link */
+.tab.share-open { margin-left: auto; border-color: var(--line-strong); color: var(--ink); }
+.tab.share-open:hover { background: var(--accent-soft); border-color: #cfdcfa; color: var(--accent); }
+.thread-list .t-share { font-family: var(--mono); font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); border: 1px solid #cfdcfa; background: var(--accent-soft); border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+
+.share-banner { margin: 12px 28px 0; padding: 9px 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 8px; background: #f7f8fc; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.share-banner[hidden] { display: none; }
+.share-banner .share-tag { font-family: var(--mono); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); border: 1px solid #cfdcfa; background: #fff; border-radius: 4px; padding: 1px 5px; margin-right: 8px; }
+.share-banner .share-missing { display: block; margin-top: 5px; color: var(--muted); }
+.share-banner-error { border-left-color: var(--err); background: var(--err-soft); }
+.share-banner-error .share-tag { color: var(--err); border-color: #e9c3bd; background: #fff; }
+
+.share-panel { max-width: 620px; }
+.share-body { padding: 2px 18px 18px; overflow-y: auto; }
+.share-lead { font-size: 13.5px; line-height: 1.55; color: var(--muted); margin: 0 0 14px; }
+.share-label { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 5px; }
+#share-name { width: 100%; font: inherit; font-size: 14px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; margin: 0 0 14px; }
+.share-status { font-size: 13px; line-height: 1.55; margin: 0 0 10px; color: var(--muted); }
+.share-status.share-ok { color: var(--ok); }
+.share-status.share-long { color: #8a5a00; }
+.share-status.share-too-long { color: var(--err); }
+.share-link { width: 100%; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; padding: 8px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fbfbf8; color: var(--ink); resize: vertical; word-break: break-all; }
+.share-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.share-actions button[hidden] { display: none; }
+
+@media (max-width: 860px) {
+  .share-banner { margin: 10px 14px 0; font-size: 12.5px; }
+  .share-body { padding: 2px 14px 16px; }
+  .tab.share-open { font-size: 12.5px; padding: 4px 9px; }
+}

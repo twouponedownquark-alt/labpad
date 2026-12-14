@@ -4,6 +4,25 @@ One entry per release. Each release carries a git tag of the same number, and
 the app shows its own version next to the name in the top left: click it to see
 this list inside the app.
 
+## v6.0 - a thread that travels as a link
+
+- **Share packs the whole thread into one URL**: messages, replies, cells,
+  documents and where each slider was left. Nothing is uploaded, there is no
+  account, and the page served by Pages is still the whole program. Results,
+  pinned values and chart samples are recomputed on the other side rather than
+  carried, so a chart costs almost nothing in the link.
+- **Opening a shared link** adds it as its own copy, tagged `link`, with a banner
+  naming who sent it. Your own threads are untouched. Reply, add cells, drag the
+  sliders, then Share again: the new link carries what you added. The sender's
+  messages arrive under the sender's name, not as "You".
+- **Length is measured, not hoped for.** The panel says how long the link is; past
+  about 12,000 characters it offers no link at all and says what is in the thread
+  and what to drop, instead of handing back one that a chat app will cut. A link
+  that arrives cut off is reported as cut off.
+- **On a phone**, Copy link uses the clipboard where it is allowed and otherwise
+  selects the whole link to copy from the menu, and a shared link opens at phone
+  width.
+
 ## v5.0 - sliders, charts that move, a version you can see
 
 - **A value can be driven by a slider.** `step = 8 nm slider 6..10 nm` gives the

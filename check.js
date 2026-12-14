@@ -1172,7 +1172,7 @@ class CDP {
       r.afterExpr = document.querySelector('#messages .cell[data-cell="m2"] .cell-expr code').textContent;
       r.afterLabel = document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent;
       r.ticksAfter = Array.from(document.querySelectorAll('#messages .plot-tick')).map(e => e.textContent);
-      r.saved = JSON.parse(localStorage.getItem('labpad.v5')).threads.find(t => t.id === 't12').messages.find(m => m.id === 'm2').sliderPos;
+      r.saved = JSON.parse(localStorage.getItem('labpad.v6')).threads.find(t => t.id === 't12').messages.find(m => m.id === 'm2').sliderPos;
       return r;
     `);
     check('thread 12 is the slider thread', /Drag the trap stiffness/.test(slider.title), slider.title);
@@ -1339,8 +1339,8 @@ class CDP {
       r.api = Labpad.version;
       return r;
     `);
-    check('the page shows its own version', version.badge === 'v5.0' && version.api === '5.0', version.badge + ' / ' + version.api);
-    check('the version badge opens the changelog', version.opened && /v5\.0/.test(version.section) && /v4\.0/.test(version.section) && version.rows >= 5, version.section.slice(0, 160));
+    check('the page shows its own version', version.badge === 'v6.0' && version.api === '6.0', version.badge + ' / ' + version.api);
+    check('the version badge opens the changelog', version.opened && /v6\.0/.test(version.section) && /v5\.0/.test(version.section) && version.rows >= 6, version.section.slice(0, 160));
     check('the changelog links the file in the repository', version.changelogLink, String(version.changelogLink));
 
     /* ------------------------------------------------- the old saved page moves */
@@ -1365,7 +1365,7 @@ class CDP {
         titles: threads.map(t => t.querySelector('.t-title').textContent),
         mine: document.querySelectorAll('#messages .msg').length,
         text: document.body.textContent.indexOf('a message I typed before the update') >= 0,
-        stored: !!localStorage.getItem('labpad.v5'),
+        stored: !!localStorage.getItem('labpad.v6'),
         first: (document.querySelector('#messages .msg-text') || {}).textContent || ''
       };
     `);
@@ -1663,6 +1663,289 @@ class CDP {
     shot.phoneSlider = await cdp.shot(path.join(OUT, 'mobile-slider.png'));
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+
+    /* ---------------------------------------------- v6: a thread as a link */
+
+    // A link is built for the slider thread, so the round trip has something
+    // live in it to carry: two handles, a chart and a document.
+    const shareBuild = await cdp.evaluate(`
+      const r = {};
+      const buttons = document.querySelectorAll('#thread-list button');
+      buttons[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      const shareBtn = document.getElementById('share-open');
+      r.button = !!shareBtn && shareBtn.getBoundingClientRect().width > 20;
+      shareBtn.click();
+      await new Promise(z => setTimeout(z, 700));
+      const overlay = document.getElementById('share-overlay');
+      r.opened = !overlay.hidden;
+      r.status = document.getElementById('share-status').textContent;
+      r.cls = document.getElementById('share-status').className;
+      r.link = document.getElementById('share-link').value;
+      r.base = location.href.split('#')[0];
+      r.copyHidden = document.getElementById('share-copy').hidden;
+      const panel = document.querySelector('.share-panel').getBoundingClientRect();
+      r.panel = { l: Math.round(panel.left), r: Math.round(panel.right) };
+      r.vw = window.innerWidth;
+      const input = document.querySelector('#messages input[data-slider="m2"]');
+      input.value = 400;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(z => setTimeout(z, 250));
+      r.label = document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent;
+      const built = await Labpad.share.build(undefined, 'Jay');
+      const payload = await Labpad.share.decode(built.token);
+      const shared = payload.thread.messages.find(m => m.id === 'm2');
+      r.url = built.url;
+      r.length = built.length;
+      r.level = built.level;
+      r.sliderPos = shared ? shared.sliderPos : null;
+      r.samples = JSON.stringify(payload.thread).indexOf('"samples"');
+      r.from = payload.from;
+      r.msgs = payload.thread.messages.length;
+      r.docs = payload.thread.docs.length;
+      r.title = payload.thread.title;
+      document.getElementById('share-close').click();
+      await new Promise(z => setTimeout(z, 150));
+      r.closed = overlay.hidden;
+      return r;
+    `);
+    check('v6: every thread header carries a Share button', shareBuild.button, String(shareBuild.button));
+    check('v6: Share builds a link and says how long it is', shareBuild.opened && shareBuild.cls.indexOf('share-ok') >= 0 && shareBuild.link.length > 200 && /^[\d,]+ characters/.test(shareBuild.status) && !shareBuild.copyHidden, shareBuild.status.slice(0, 140));
+    check('v6: the link is the page address with the thread in the fragment', shareBuild.link.indexOf(shareBuild.base + '#s=') === 0 && shareBuild.url.indexOf(shareBuild.base + '#s=') === 0, shareBuild.link.slice(0, 90));
+    check('v6: the share panel fits the window', shareBuild.panel.l >= 0 && shareBuild.panel.r <= shareBuild.vw, JSON.stringify(shareBuild.panel) + ' in ' + shareBuild.vw);
+    check('v6: the link carries the whole thread', shareBuild.title.indexOf('Drag the trap') === 0 && shareBuild.msgs >= 8 && shareBuild.docs === 1, shareBuild.msgs + ' messages, ' + shareBuild.docs + ' docs');
+    check('v6: the link carries where the slider was left', shareBuild.sliderPos === 400 && /400/.test(shareBuild.label), String(shareBuild.sliderPos) + ' / ' + shareBuild.label);
+    check('v6: chart samples are left out of the link', shareBuild.samples < 0, 'samples at ' + shareBuild.samples);
+    check('v6: the sender name travels in the link', shareBuild.from === 'Jay', shareBuild.from);
+    check('v6: the share panel closes', shareBuild.closed, String(shareBuild.closed));
+
+    // The recipient: a browser that has never seen this page opens the link.
+    await cdp.evaluate(`localStorage.clear(); return true;`);
+    await cdp.send('Page.navigate', { url: shareBuild.url });
+    await sleep(2600);
+    const received = await cdp.evaluate(`
+      const slider = document.querySelector('#messages input[data-slider="m2"]');
+      return {
+        threads: document.querySelectorAll('#thread-list button').length,
+        tagged: document.querySelectorAll('#thread-list .t-share').length,
+        bannerShown: !document.getElementById('share-banner').hidden,
+        banner: document.getElementById('share-banner').textContent.replace(/\\s+/g, ' ').trim(),
+        title: document.querySelector('#thread-title').textContent,
+        slider: slider ? slider.value : 'none',
+        label: (document.querySelector('#messages .cell[data-cell="m2"] .slider-val') || {}).textContent || '',
+        cells: document.querySelectorAll('#messages .cell').length,
+        hash: location.hash,
+        stored: !!localStorage.getItem('labpad.v6')
+      };
+    `);
+    check('v6: opening a link adds one thread and leaves the others alone', received.threads === 13 && received.cells > 0, received.threads + ' threads, ' + received.cells + ' cells');
+    check('v6: the shared copy says who it came from', received.bannerShown && /A copy of a thread from Jay/.test(received.banner) && received.tagged === 1, received.banner.slice(0, 140));
+    check('v6: the shared copy opens where the slider was left', received.slider === '400' && /400/.test(received.label), received.slider + ' / ' + received.label);
+    check('v6: the link is consumed, so a reload cannot copy it twice', received.hash === '' && received.stored, 'hash "' + received.hash + '"');
+
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2400);
+    const reloadShared = await cdp.evaluate(`
+      return {
+        total: document.querySelectorAll('#thread-list button').length,
+        shared: Labpad.state.threads.filter(t => t.share).length
+      };
+    `);
+    check('v6: a reload keeps one copy of the shared thread', reloadShared.total === 13 && reloadShared.shared === 1, JSON.stringify(reloadShared));
+
+    const replyBack = await cdp.evaluate(`
+      const shared = Labpad.state.threads.filter(t => t.share)[0];
+      const button = Array.from(document.querySelectorAll('#thread-list button')).find(b => b.getAttribute('data-thread') === shared.id);
+      button.click();
+      await new Promise(z => setTimeout(z, 350));
+      const ta = document.getElementById('msg-input');
+      ta.value = 'Replying from the other side of the link.';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('msg-send').click();
+      await new Promise(z => setTimeout(z, 450));
+      const posted = document.body.textContent.indexOf('Replying from the other side of the link.') >= 0;
+      const ci = document.getElementById('cell-input');
+      ci.value = 'k_trap / 2';
+      ci.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(z => setTimeout(z, 200));
+      const preview = document.getElementById('cell-preview').textContent;
+      const previewCls = document.getElementById('cell-preview').className;
+      document.getElementById('cell-add').click();
+      await new Promise(z => setTimeout(z, 400));
+      const slider = document.querySelector('#messages input[data-slider="m2"]');
+      const before = slider.value;
+      slider.value = 250;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(z => setTimeout(z, 250));
+      const after = document.querySelector('#messages .cell[data-cell="m2"] .slider-val').textContent;
+      document.getElementById('share-open').click();
+      await new Promise(z => setTimeout(z, 700));
+      const url = document.getElementById('share-link').value;
+      const body = await Labpad.share.decode(url.split('#s=')[1]);
+      document.getElementById('share-close').click();
+      return {
+        posted: posted,
+        preview: preview,
+        previewCls: previewCls,
+        before: before,
+        after: after,
+        count: body.thread.messages.length,
+        texts: body.thread.messages.map(m => m.text || m.cell || ''),
+        sliderPos: (body.thread.messages.find(m => m.id === 'm2') || {}).sliderPos,
+        title: document.querySelector('#thread-title').textContent
+      };
+    `);
+    check('v6: a reply can be posted in the shared copy', replyBack.posted, String(replyBack.posted));
+    check('v6: a new cell evaluates in the shared copy', /200 \u00b5N/.test(replyBack.preview) && replyBack.previewCls.indexOf('error') < 0, replyBack.preview);
+    check('v6: dragging a slider in the shared copy moves the cells', replyBack.before === '400' && /250/.test(replyBack.after), replyBack.before + ' -> ' + replyBack.after);
+    check('v6: the reply, the cell and the new slider position travel in the link back', replyBack.texts.some(t => /other side of the link/.test(t)) && replyBack.texts.some(t => t === 'k_trap / 2') && replyBack.sliderPos === 250, replyBack.count + ' messages, slider ' + replyBack.sliderPos);
+
+    // Whose words are whose: the sender's messages arrive under the sender's
+    // name, and your own link keeps your messages as yours.
+    const ownership = await cdp.evaluate(`
+      const out = {};
+      const t = Labpad.state.threads.find(x => x.id === 't12');
+      t.messages.push({ id: 'm97', author: 'you', at: '11:00', text: 'Mine, written before the link was made.', replies: [] });
+      const built = await Labpad.share.build(t, 'Jay');
+      localStorage.setItem('labpad.name', 'Mira');
+      const theirs = await Labpad.share.importToken(built.token);
+      Labpad.render();
+      out.guestAuthor = theirs.messages[theirs.messages.length - 1].author;
+      out.guestWho = Array.from(document.querySelectorAll('#messages .who')).map(e => e.textContent);
+      out.guestRoles = Array.from(document.querySelectorAll('#messages .role')).map(e => e.textContent);
+      localStorage.setItem('labpad.name', 'Jay');
+      const mine = await Labpad.share.importToken(built.token);
+      out.ownAuthor = mine.messages[mine.messages.length - 1].author;
+      localStorage.setItem('labpad.name', '');
+      return out;
+    `);
+    check('v6: the sender\'s messages arrive under the sender\'s name', ownership.guestAuthor === 'guest' && ownership.guestWho.indexOf('Jay') >= 0 && ownership.guestRoles.indexOf('shared with you') >= 0, ownership.guestAuthor + ' / ' + ownership.guestWho.slice(-2).join(', '));
+    check('v6: opening your own link keeps your messages as yours', ownership.ownAuthor === 'you', ownership.ownAuthor);
+
+    // Too big to travel: the panel refuses a link and says what to drop.
+    const tooBig = await cdp.evaluate(`
+      let seed = 987654321;
+      const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+      const rows = [];
+      for (let i = 0; i < 1400; i++) rows.push((1 + rnd() * 0.4).toFixed(6) + ',' + (2 + rnd() * 0.9).toFixed(6));
+      const body = rows.join('\\n');
+      const huge = {
+        id: 'tx', title: 'A thread far too big for a link',
+        docs: [{ id: 'd1', title: 'The whole run', at: '10:00', body: body }],
+        messages: [{ id: 'm1', author: 'you', at: '10:01', text: 'Here is the whole run, in the document.', replies: [] }]
+      };
+      Labpad.state.threads.push(huge);
+      Labpad.render();
+      const buttons = document.querySelectorAll('#thread-list button');
+      buttons[buttons.length - 1].click();
+      await new Promise(z => setTimeout(z, 300));
+      document.getElementById('share-open').click();
+      await new Promise(z => setTimeout(z, 900));
+      const r = {
+        status: document.getElementById('share-status').textContent,
+        cls: document.getElementById('share-status').className,
+        link: document.getElementById('share-link').value.length,
+        copyHidden: document.getElementById('share-copy').hidden,
+        trimHidden: document.getElementById('share-trim').hidden
+      };
+      document.getElementById('share-trim').click();
+      await new Promise(z => setTimeout(z, 900));
+      r.afterTrimStatus = document.getElementById('share-status').textContent;
+      r.afterTrimCls = document.getElementById('share-status').className;
+      r.afterTrimLink = document.getElementById('share-link').value.length;
+      r.afterTrimCopyHidden = document.getElementById('share-copy').hidden;
+      document.getElementById('share-close').click();
+      Labpad.state.threads = Labpad.state.threads.filter(t => t.id !== 'tx');
+      Labpad.render();
+      return r;
+    `);
+    check('v6: a thread too big for a link is refused, not truncated', tooBig.cls.indexOf('share-too-long') >= 0 && tooBig.link === 0 && tooBig.copyHidden, tooBig.status.slice(0, 200));
+    check('v6: the refusal says what is in the thread and what to drop', /Too big to travel as a link/.test(tooBig.status) && /document/.test(tooBig.status) && /Drop|dropping/.test(tooBig.status), tooBig.status.slice(0, 240));
+    check('v6: dropping the documents turns the same thread into a link', !tooBig.trimHidden && tooBig.afterTrimLink > 200 && !tooBig.afterTrimCopyHidden && tooBig.afterTrimCls.indexOf('share-ok') >= 0, tooBig.afterTrimStatus.slice(0, 160));
+
+    // A link a chat app cut short says so instead of opening half a thread.
+    const cutLink = await cdp.evaluate(`
+      const built = await Labpad.share.build(Labpad.state.threads[0], 'Jay');
+      const before = document.querySelectorAll('#thread-list button').length;
+      location.hash = 's=' + built.url.split('#s=')[1].slice(0, built.url.length - 500);
+      await new Promise(z => setTimeout(z, 1400));
+      return {
+        before: before,
+        after: document.querySelectorAll('#thread-list button').length,
+        banner: document.getElementById('share-banner').textContent.replace(/\\s+/g, ' ').trim(),
+        cls: document.getElementById('share-banner').className,
+        hidden: document.getElementById('share-banner').hidden
+      };
+    `);
+    check('v6: a cut-off link says it was cut off instead of opening a half thread', !cutLink.hidden && cutLink.cls.indexOf('share-banner-error') >= 0 && /cut off/.test(cutLink.banner) && cutLink.after === cutLink.before, cutLink.banner.slice(0, 160));
+
+    // The phone: the panel fits, copying does not need a permission, and the
+    // link opens at phone width.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(400);
+    const phoneShare = await cdp.evaluate(`
+      const r = {};
+      document.querySelectorAll('#thread-list button')[1].click();
+      await new Promise(z => setTimeout(z, 350));
+      const btn = document.getElementById('share-open');
+      const bb = btn.getBoundingClientRect();
+      r.button = { l: Math.round(bb.left), r: Math.round(bb.right), h: Math.round(bb.height) };
+      btn.click();
+      await new Promise(z => setTimeout(z, 800));
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right) }; };
+      r.panel = box(document.querySelector('.share-panel'));
+      r.link = box(document.getElementById('share-link'));
+      r.copy = box(document.getElementById('share-copy'));
+      r.vw = window.innerWidth;
+      r.overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+      r.linkValue = document.getElementById('share-link').value;
+      document.getElementById('share-copy').click();
+      await new Promise(z => setTimeout(z, 500));
+      r.copyStatus = document.getElementById('share-status').textContent;
+      r.selected = (function () { const l = document.getElementById('share-link'); return l.selectionEnd - l.selectionStart; })();
+      return r;
+    `);
+    check('phone: the Share button fits the header', phoneShare.button.r <= phoneShare.vw && phoneShare.button.h >= 18, JSON.stringify(phoneShare.button) + ' in ' + phoneShare.vw);
+    check('phone: the share panel fits the screen', phoneShare.panel.l >= 0 && phoneShare.panel.r <= phoneShare.vw && !phoneShare.overflow, JSON.stringify(phoneShare.panel));
+    check('phone: the link box fits and holds the whole link', phoneShare.link.r <= phoneShare.vw && phoneShare.linkValue.length > 200, phoneShare.linkValue.length + ' characters');
+    check('phone: copying ends in the link being on the clipboard or selected', /copied|selected/i.test(phoneShare.copyStatus) && (phoneShare.selected === phoneShare.linkValue.length || /Link copied/.test(phoneShare.copyStatus)), phoneShare.copyStatus.slice(-120) + ' selected ' + phoneShare.selected);
+    shot.mobileShare = await cdp.shot(path.join(OUT, 'mobile-share.png'));
+
+    await cdp.evaluate(`document.getElementById('share-close').click(); return true;`);
+    await cdp.send('Page.navigate', { url: shareBuild.url });
+    await sleep(2600);
+    const phoneOpen = await cdp.evaluate(`
+      const banner = document.getElementById('share-banner');
+      const bb = banner.getBoundingClientRect();
+      return {
+        vw: window.innerWidth,
+        banner: { l: Math.round(bb.left), r: Math.round(bb.right) },
+        bannerText: banner.textContent.replace(/\\s+/g, ' ').trim().slice(0, 60),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        cells: document.querySelectorAll('#messages .cell').length,
+        slider: (document.querySelector('#messages input[data-slider="m2"]') || {}).value || 'none',
+        title: document.querySelector('#thread-title').textContent,
+        threads: document.querySelectorAll('#thread-list button').length
+      };
+    `);
+    check('phone: the link opens at phone width with the thread and its banner', phoneOpen.banner.r <= phoneOpen.vw && !phoneOpen.overflow && phoneOpen.cells > 0 && /A copy of a thread from Jay/.test(phoneOpen.bannerText) && phoneOpen.slider === '400', JSON.stringify(phoneOpen).slice(0, 200));
+    shot.mobileSharedThread = await cdp.shot(path.join(OUT, 'mobile-shared-thread.png'));
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+    await cdp.send('Page.navigate', { url: PAGE });
+    await sleep(2400);
+    const shareShot = await cdp.evaluate(`
+      const buttons = document.querySelectorAll('#thread-list button');
+      buttons[11].click();
+      await new Promise(z => setTimeout(z, 350));
+      document.getElementById('share-name').value = 'Jay';
+      document.getElementById('share-open').click();
+      await new Promise(z => setTimeout(z, 800));
+      return true;
+    `);
+    shot.share = await cdp.shot(path.join(OUT, 'share.png'));
+    await cdp.evaluate(`document.getElementById('share-close').click(); return true;`);
 
     const pass = checks.filter(c => c.pass).length;
     for (const c of checks) console.log((c.pass ? 'PASS ' : 'FAIL ') + c.name + (c.pass ? '' : '   >> ' + String(c.detail).slice(0, 500)));

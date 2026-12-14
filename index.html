@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark">&#955;</span><span class="name">Labpad</span><button id="version-badge" class="ver" type="button" title="What changed in this version">v5.0</button><span class="tag">shared computational scratchpad</span></div>
+  <div class="brand"><span class="mark">&#955;</span><span class="name">Labpad</span><button id="version-badge" class="ver" type="button" title="What changed in this version">v6.0</button><span class="tag">shared computational scratchpad</span></div>
   <div class="topbar-right">
     <span class="pill">static demo &middot; no accounts</span>
     <button id="help-open" class="ghost" type="button">Help</button>
@@ -24,7 +24,7 @@
       <button id="new-thread" class="ghost small" type="button">+ New</button>
     </div>
     <ul id="thread-list" class="thread-list"></ul>
-    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread. The message box works things out too: a line that starts with <code>=</code> is a calculation, and <code>/plot sin(x) x 0..6.28</code> can sit inside a sentence. A cell written <code>step = 8 nm slider 6..10 nm</code> gets a slider, and dragging it moves everything that uses the name.</p>
+    <p class="sidebar-note">Messages carry LaTeX between dollar signs. Cells carry units and can use any name defined above them. <code>@m9</code> points at one exact cell, <code>@t1.m9</code> at a cell in another thread. The message box works things out too: a line that starts with <code>=</code> is a calculation, and <code>/plot sin(x) x 0..6.28</code> can sit inside a sentence. A cell written <code>step = 8 nm slider 6..10 nm</code> gets a slider, and dragging it moves everything that uses the name. <b>Share</b> turns the thread into one link that carries the whole conversation, so someone else can open it, reply, and send one back.</p>
   </aside>
 
   <main class="main">
@@ -34,8 +34,11 @@
       <div class="tabs" role="tablist">
         <button id="tab-thread" class="tab active" type="button" role="tab" aria-selected="true">Conversation</button>
         <button id="tab-docs" class="tab" type="button" role="tab" aria-selected="false">Documents <span id="doc-count" class="count">0</span></button>
+        <button id="share-open" class="tab share-open" type="button" title="Pack this thread into a link">Share</button>
       </div>
     </div>
+
+    <div id="share-banner" class="share-banner" hidden></div>
 
     <section id="docs-panel" class="docs-panel" hidden>
       <div class="docs-head">
@@ -87,6 +90,26 @@
     </div>
     <div id="help-body" class="help-body"></div>
     <p class="help-foot">The written reference is <a href="https://github.com/twouponedownquark-alt/labpad/blob/main/docs/chatbox.md" target="_blank" rel="noopener">docs/chatbox.md</a>, and the reasons behind the design are in <a href="https://github.com/twouponedownquark-alt/labpad/blob/main/docs/design.md" target="_blank" rel="noopener">docs/design.md</a>.</p>
+  </div>
+</div>
+
+<div id="share-overlay" class="help-overlay" hidden>
+  <div class="help-panel share-panel" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div class="help-head">
+      <h2 id="share-title">Share this thread as a link</h2>
+      <button id="share-close" type="button">Close</button>
+    </div>
+    <div class="share-body">
+      <p class="share-lead">The whole thread travels inside the link: messages, cells, documents and where the sliders are set. Nothing is uploaded and there is no account. Whoever opens it gets their own copy, can reply in it, and can share a new link back to you.</p>
+      <label class="share-label" for="share-name">Your name in the link</label>
+      <input id="share-name" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. Jay">
+      <p id="share-status" class="share-status">Packing the thread into a link...</p>
+      <textarea id="share-link" class="share-link" readonly rows="3" spellcheck="false" aria-label="The link"></textarea>
+      <div class="share-actions">
+        <button id="share-copy" type="button" hidden>Copy link</button>
+        <button id="share-trim" type="button" class="ghost" hidden>Share without documents</button>
+      </div>
+    </div>
   </div>
 </div>
 

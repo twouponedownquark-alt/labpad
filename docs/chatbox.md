@@ -323,7 +323,42 @@ notes that can quote cells with `@m9`, and the quotes stay live.
 | `the values in a column must have the same units: row 3 is ...` | a mixed data column |
 | `the integrand is not finite at x = ...` | a singularity inside the limits |
 
-## 12. What this version does not do
+## 12. Sharing a thread as a link
+
+**Share**, in the thread header, packs the thread into one URL. The thread is
+compressed and base64url-encoded into the fragment, so it never leaves the
+browser and there is nothing to sign up for.
+
+| what is in the link | what is not |
+| --- | --- |
+| messages, replies, cells, documents | results (recomputed on the other side) |
+| where each slider was left | chart samples (redrawn from the expression) |
+| the sender's name and the time | pinned values (recomputed) |
+
+Opening a link adds the thread to your page as its own copy, tagged `link` in the
+sidebar, with a banner naming who sent it. Your own threads are untouched. You
+can reply, add cells, drag the sliders, edit the documents, and **Share** again:
+the new link carries everything you added.
+
+Whose words are whose: the sender's own messages arrive under the sender's name
+rather than as "You". Open your own link and they stay yours.
+
+Length, honestly:
+
+| link length | what the panel says |
+| --- | --- |
+| up to about 2,000 characters | fits in a chat message |
+| up to about 12,000 | opens in a browser; a chat app may wrap or cut it |
+| beyond that | no link is offered: it says what is in the thread, which items are biggest, and offers to share without the documents |
+
+A link that arrives cut off is reported as cut off. The page does not open half a
+thread and leave you to notice.
+
+The link is consumed when it opens: the fragment is dropped from the address bar,
+so a reload does not make a second copy. It is a copy, not a live connection, and
+sending it back is another link.
+
+## 13. What this version does not do
 
 - A matrix cannot be stored in a cell name (`M = [[1,2],[3,4]]`); write it where
   it is used.
@@ -334,7 +369,8 @@ notes that can quote cells with `@m9`, and the quotes stay live.
   partial derivative, and says so rather than pretending.
 - Integrals are in one variable, over one interval.
 - No accounts, no server: a thread lives in this browser's local storage, so it
-  does not follow you to another device.
+  does not follow you to another device. A shared link carries a copy of a thread
+  to another person; it is not a live thread, and there is no presence.
 - Uncertainties are first order: no Monte Carlo, no asymmetric errors, and no
   correlations between two columns that came from the same measurement.
 - A column of values that each carry an error is summarised unweighted; the
