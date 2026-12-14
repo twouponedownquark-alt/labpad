@@ -3409,16 +3409,7 @@
       thread.live.base = rows[0].updated_at || iso;
       thread.live.state = 'live';
       thread.live.error = '';
-      save({ remote: true });
-      if (activeThread() === thread) {
-        try { history.replaceState(null, '', LIVE_TAG + id); } catch (e) { /* file:// */ }
-      }
-      render();
-      liveSubscribe(id);
-      // The panel may be open (the button, or a link that opened by itself),
-      // so it is told what the thread is now.
-      buildLivePanel();
-      buildSharePanel();
+      livePublished(thread, id);
       return id;
     }).catch(function (err) {
       if (err.status === 409 && attempt < 3) {
@@ -3436,9 +3427,7 @@
           thread.live.state = 'connecting';
           mergeRemote(thread, rec);
           thread.live.dirty = true;
-          save({ remote: true });
-          render();
-          liveSubscribe(id);
+          livePublished(thread, id);
           livePush(id);
           return id;
         });
@@ -3449,6 +3438,20 @@
       render();
       throw err;
     });
+  }
+
+  // Whatever route made the thread live (a new row, or a row that was already
+  // there), the page and the panel have to say so: the id goes in the address
+  // bar and the Share panel shows the live link instead of the button.
+  function livePublished(thread, id) {
+    if (activeThread() === thread) {
+      try { history.replaceState(null, '', LIVE_TAG + id); } catch (e) { /* file:// */ }
+    }
+    save({ remote: true });
+    render();
+    liveSubscribe(id);
+    buildLivePanel();
+    buildSharePanel();
   }
 
   /* ------------------------------------------------------------- publishing */
